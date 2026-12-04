@@ -417,23 +417,33 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
-      <!-- Wi-Fi 网络电台 / 全球免费电台搜索 -->
+      <!-- 在线搜歌 & Wi-Fi 网络电台 (支持自建 Cloudflare Worker 加速接口) -->
       <div class="card" style="margin-bottom:14px">
-        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>Wi-Fi 网络电台 & 在线搜索</h3><span class="muted">128KB PSRAM 大缓冲防卡顿</span></div>
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn sec" onclick="searchRadio('chinese')">华语流行</button>
-          <button class="btn sec" onclick="searchRadio('lofi')">Lo-Fi 助学</button>
-          <button class="btn sec" onclick="searchRadio('jazz')">复古爵士</button>
-          <button class="btn sec" onclick="searchRadio('piano')">治愈钢琴</button>
-          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/groovesalad-128-mp3','Groove Salad 氛围')">Groove Salad</button>
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>在线搜歌 & 网络电台</h3>
+          <div class="seg-tabs" id="sTypeTabs">
+            <button class="seg-tab active" data-t="song" onclick="setSearchType('song',this)">搜歌曲</button>
+            <button class="seg-tab" data-t="radio" onclick="setSearchType('radio',this)">搜电台</button>
+          </div>
         </div>
         <div class="row" style="margin-bottom:8px">
-          <input type="text" id="radioQ" style="flex:1" placeholder="搜全球免费 MP3 电台（如 chinese / pop / lofi / anime）" onkeydown="if(event.key==='Enter')searchRadio()">
-          <button class="btn" onclick="searchRadio()">搜电台</button>
+          <input type="text" id="musicApi" style="flex:1" placeholder="自建音乐 API 地址 (如 https://your-music-worker.com)">
+          <button class="btn sec" onclick="saveMusicApi()">保存接口</button>
         </div>
-        <div id="radioRes" style="max-height:200px;overflow-y:auto;margin-bottom:8px"></div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn sec" onclick="searchOnline('lofi')">Lo-Fi</button>
+          <button class="btn sec" onclick="searchOnline('piano')">治愈钢琴</button>
+          <button class="btn sec" onclick="searchOnline('jazz')">复古爵士</button>
+          <button class="btn sec" onclick="searchOnline('chinese')">华语/中文</button>
+          <button class="btn sec" onclick="searchOnline('chill')">轻音乐</button>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="radioQ" style="flex:1" placeholder="输入歌名、歌手或电台关键词回车搜索..." onkeydown="if(event.key==='Enter')searchOnline()">
+          <button class="btn" onclick="searchOnline()">搜索</button>
+        </div>
+        <div id="radioRes" style="max-height:220px;overflow-y:auto;margin-bottom:8px"></div>
         <div class="row">
-          <input type="text" id="radioUrl" style="flex:1" placeholder="或粘贴任意自定义 http/https MP3 电台直链">
+          <input type="text" id="radioUrl" style="flex:1" placeholder="或直接粘贴任意 http/https MP3 直链播放">
           <button class="btn sec" onclick="playCustomRadio()"><svg class="ic"><use href="#i-play"/></svg>播直链</button>
         </div>
       </div>
@@ -685,6 +695,7 @@ async function refresh(){
       if(!$('lNote').dataset.edit){ $('lNote').value=d.loveNote; $('lNote').dataset.edit='1'; }
     }
     if(d.otaUrl && !$('otaUrl').value) $('otaUrl').value=d.otaUrl;
+    if(d.musicApi && !$('musicApi').value) $('musicApi').value=d.musicApi;
 
     $('kPhotos').textContent=d.photos.length;
     $('kMusic').textContent=d.music.length;
@@ -725,29 +736,47 @@ async function playRadio(url,name){
   await fetch(`/api/radio?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`);
   setTimeout(refresh,500);
 }
+let searchType='song';
+function setSearchType(t,el){
+  searchType=t;
+  document.querySelectorAll('#sTypeTabs .seg-tab').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+  if($('radioQ').value.trim()) searchOnline();
+}
+async function saveMusicApi(){
+  const u=$('musicApi').value.trim().replace(/\/+$/,'');
+  await fetch('/api/musicapi?url='+encodeURIComponent(u));
+  toast('云端音乐接口已保存');
+}
 function playCustomRadio(){
   const u=$('radioUrl').value.trim();
   if(!u.startsWith('http')) return toast('请输入以 http:// 或 https:// 开头的电台/MP3 链接');
   playRadio(u,'自定义网络电台');
 }
-async function searchRadio(preset){
-  const q=(preset||$('radioQ').value).trim(); if(!q) return toast('请输入关键词');
+async function searchOnline(preset){
+  const q=(preset||$('radioQ').value).trim(); if(!q) return toast('请输入搜索关键词');
   $('radioQ').value=q;
-  $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">正在搜索全球 MP3 电台...</div>';
+  const api=$('musicApi').value.trim().replace(/\/+$/,'');
+  $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">正在云端搜索...</div>';
   try{
-    const url=`https://de1.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q)}&codec=MP3&bitrateMax=128&limit=25&order=clickcount&reverse=true&hidebroken=true`;
-    const list=await (await fetch(url)).json();
-    // 优先筛选直连 http:// 非 .m3u/.pls 的纯 MP3 广播流（秒播率 95%+，避免 ESP32 卡在播放列表或高配 TLS）
-    const mp3s=list.filter(s=>{
-      const u=(s.url_resolved||'').toLowerCase();
-      return u.startsWith('http://') && !u.endsWith('.m3u') && !u.endsWith('.m3u8') && !u.endsWith('.pls');
-    }).slice(0,12);
-    $('radioRes').innerHTML=mp3s.length?mp3s.map(s=>`
+    let items=[];
+    if(api){
+      const d=await (await fetch(`${api}/api/search?q=${encodeURIComponent(q)}&type=${searchType}`)).json();
+      items=(d.items||[]);
+    }else{
+      const url=`https://de1.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q)}&codec=MP3&bitrateMax=128&limit=25&order=clickcount&reverse=true&hidebroken=true`;
+      const list=await (await fetch(url)).json();
+      items=list.filter(s=>{
+        const u=(s.url_resolved||'').toLowerCase();
+        return u.startsWith('http://') && !u.endsWith('.m3u') && !u.endsWith('.m3u8') && !u.endsWith('.pls');
+      }).slice(0,12).map(s=>({title:s.name,artist:(s.bitrate||128)+'k FM',streamUrl:s.url_resolved}));
+    }
+    $('radioRes').innerHTML=items.length?items.map(s=>`
       <div class="item">
-        <span class="name"><svg class="ic ic-pri"><use href="#i-wifi"/></svg>${esc(s.name)} <span class="muted">(${s.bitrate||128}k)</span></span>
-        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="playRadio('${esc(s.url_resolved)}','${esc(s.name.slice(0,18))}')">播放</button>
-      </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到直连 HTTP MP3 台，换个关键词（如 lofi / jazz / pop / chinese）试试</div>';
-  }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接超时，请稍后再试</div>'; }
+        <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')}</span></span>
+        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="playRadio('${esc(s.streamUrl)}','${esc(s.title.slice(0,18))}')">播放</button>
+      </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到结果，换个关键词或切换「搜歌曲 / 搜电台」试试</div>';
+  }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接失败，请检查云端音乐 API 地址</div>'; }
 }
 async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
 async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }

@@ -42,10 +42,15 @@ jobs:
       - name: Compile ESP32-LoveTV firmware
         env:
           OTA_BASE_URL: ${{ secrets.OTA_BASE_URL || vars.OTA_BASE_URL || '' }}
+          MUSIC_API_URL: ${{ secrets.MUSIC_API_URL || '' }}
         run: |
           mkdir -p dist
-          if [ -n "$OTA_BASE_URL" ]; then
-            printf '#pragma once\n#define DEFAULT_OTA_URL "%s/version.json"\n' "${OTA_BASE_URL%/}" > firmware/love_mini_tv_web/ota_config.h
+          if [ -n "$OTA_BASE_URL" ] || [ -n "$MUSIC_API_URL" ]; then
+            OTA_DEF=""
+            MUS_DEF=""
+            [ -n "$OTA_BASE_URL" ] && OTA_DEF="${OTA_BASE_URL%/}/version.json"
+            [ -n "$MUSIC_API_URL" ] && MUS_DEF="${MUSIC_API_URL%/}"
+            printf '#pragma once\n#define DEFAULT_OTA_URL "%s"\n#define DEFAULT_MUSIC_API "%s"\n' "$OTA_DEF" "$MUS_DEF" > firmware/love_mini_tv_web/ota_config.h
           fi
           arduino-cli compile \
             --fqbn esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi \

@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.4.2";
+const char* FW_VER  = "v1.4.3";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -671,6 +671,7 @@ void setupWebRoutes() {
     json += "\"loveDate\":\"" + jsonEsc(prefs.getString("loveDate", "2024-05-20")) + "\",";
     json += "\"loveNote\":\"" + jsonEsc(prefs.getString("loveNote", "你是我最特别的人")) + "\",";
     json += "\"otaUrl\":\"" + jsonEsc(prefs.getString("otaUrl", DEFAULT_OTA_URL)) + "\",";
+    json += "\"musicApi\":\"" + jsonEsc(prefs.getString("musicApi", DEFAULT_MUSIC_API)) + "\",";
     json += "\"music\":" + cachedMusicJson + ",";
     json += "\"photos\":" + cachedPhotosJson;
     json += "}";
@@ -689,6 +690,11 @@ void setupWebRoutes() {
     prefs.putString("lastRadio", u);
     queueRadio(u, n);
     if (tvChannel != 2) tvDirty = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/musicapi", HTTP_GET, []() {
+    prefs.putString("musicApi", server.arg("url"));
     server.send(200, "text/plain", "OK");
   });
 
@@ -1159,7 +1165,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.4.2", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.3", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
