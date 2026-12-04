@@ -14,6 +14,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>LoveTV 控制台</title>
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js" defer></script>
 <style>
 :root{
   --bg-grad:linear-gradient(135deg,#EEF2FF 0%,#FFFFFF 50%,#FDF2F8 100%);
@@ -417,18 +418,32 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
-      <!-- 专属云歌单独立卡片 (自动展示全部云端歌曲 + 浏览器代拉直推 PSRAM 零卡顿!) -->
+      <!-- 专属云歌单独立卡片 (一站式查看、压缩上传、删除、极速播!) -->
       <div class="card" style="margin-bottom:14px">
         <div class="card-hd">
           <h3><svg class="ic ic-pri"><use href="#i-cloud"/></svg>我的专属云歌单</h3>
           <div class="row">
-            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="loadCloudList()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>刷新云歌单</button>
-            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="openCloudAdmin()">传歌后台</button>
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="loadCloudList()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>刷新</button>
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="toggleCloudUp()"><svg class="ic" style="width:13px;height:13px"><use href="#i-upload"/></svg>传云歌</button>
           </div>
         </div>
         <div class="row" style="margin-bottom:8px">
           <input type="text" id="musicApi" style="flex:1" placeholder="自建云端音乐 API 地址 (如 https://your-music-worker.com)">
           <button class="btn sec" onclick="saveMusicApi()">保存接口</button>
+        </div>
+        <!-- 折叠式一站式云端传歌面板 (自动 96kbps 单声道压缩，支持 MP3/FLAC/WAV/M4A) -->
+        <div id="cloudUpBox" class="sub-box" style="display:none;margin-bottom:10px">
+          <div class="row" style="margin-bottom:8px">
+            <input type="password" id="cloudPin" style="flex:1" placeholder="输入云歌单管理口令 (仅保存在本机浏览器)" oninput="localStorage.setItem('ltv_cpin',this.value)">
+          </div>
+          <label class="row muted" style="margin-bottom:8px;cursor:pointer">
+            <input type="checkbox" id="cloudComp" checked>
+            <span>自动压成 96kbps 单声道 MP3（省 75% 空间、0 卡顿，支持 MP3/FLAC/WAV/M4A）</span>
+          </label>
+          <div class="row">
+            <input type="file" id="cloudFiles" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="flex:1;font-size:12px">
+            <button class="btn" id="cloudUpBtn" onclick="uploadCloudSongs()"><svg class="ic"><use href="#i-upload"/></svg>压缩并上传</button>
+          </div>
         </div>
         <div class="muted" id="cloudSt" style="color:var(--pri-vivid);margin-bottom:6px"></div>
         <div id="cloudList" style="max-height:240px;overflow-y:auto"></div>
@@ -756,10 +771,73 @@ function setSearchType(t,el){
   el.classList.add('active');
   if($('radioQ').value.trim()) searchOnline();
 }
-function openCloudAdmin(){
+function toggleCloudUp(){
+  const b=$('cloudUpBox');
+  const open=(b.style.display==='none');
+  b.style.display=open?'block':'none';
+  if(open && !$('cloudPin').value) $('cloudPin').value=localStorage.getItem('ltv_cpin')||'';
+}
+async function compressToMonoMp3(file, onProg){
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const ab=await ac.decodeAudioData(await file.arrayBuffer());
+  const len=ab.length, sr=ab.sampleRate, ch=ab.numberOfChannels;
+  const mono=new Int16Array(len);
+  const c0=ab.getChannelData(0), c1=ch>1?ab.getChannelData(1):null;
+  for(let i=0;i<len;i++){let v=c1?(c0[i]+c1[i])*0.5:c0[i];v=Math.max(-1,Math.min(1,v));mono[i]=v<0?v*32768:v*32767;}
+  ac.close();
+  const enc=new lamejs.Mp3Encoder(1,sr,96);
+  const chunks=[]; const blk=1152*40;
+  for(let i=0;i<len;i+=blk){
+    const buf=enc.encodeBuffer(mono.subarray(i,Math.min(len,i+blk)));
+    if(buf.length) chunks.push(new Uint8Array(buf));
+    if(onProg) onProg(Math.min(99,Math.round(i*100/len)));
+    await new Promise(r=>setTimeout(r,0));
+  }
+  const end=enc.flush(); if(end.length) chunks.push(new Uint8Array(end));
+  return new Blob(chunks,{type:'audio/mpeg'});
+}
+async function uploadCloudSongs(){
   const api=$('musicApi').value.trim().replace(/\/+$/,'');
   if(!api) return toast('请先填写并保存云端音乐 API 地址');
-  window.open(api+'/admin','_blank');
+  const pin=($('cloudPin').value||localStorage.getItem('ltv_cpin')||'').trim();
+  if(!pin) return toast('请先输入云歌单管理口令');
+  const fs=$('cloudFiles').files; if(!fs.length) return toast('请先选择音频文件');
+  const wantComp=$('cloudComp').checked;
+  $('cloudUpBtn').disabled=true;
+  for(let i=0;i<fs.length;i++){
+    const f=fs[i];
+    let base=f.name.replace(/\.(mp3|flac|wav|m4a|ogg)$/i,'');
+    let artist='', title=base;
+    if(base.includes('-')){ const p=base.split('-'); artist=p[0].trim(); title=p.slice(1).join('-').trim(); }
+    let payload=f;
+    const isMp3=/\.mp3$/i.test(f.name);
+    if(wantComp||!isMp3){
+      if(typeof lamejs==='undefined'){ if(!isMp3){ $('cloudSt').textContent='压缩库加载中，请稍等2秒重试'; $('cloudUpBtn').disabled=false; return; } }
+      else{
+        try{
+          const origMB=(f.size/1048576).toFixed(1);
+          $('cloudSt').textContent=`(${i+1}/${fs.length}) 正在压缩 ${title} (${origMB}MB)...`;
+          payload=await compressToMonoMp3(f,p=>{$('cloudSt').textContent=`(${i+1}/${fs.length}) 压缩 ${title}: ${p}%`;});
+          $('cloudSt').textContent=`(${i+1}/${fs.length}) 压缩完成 ${origMB}MB → ${(payload.size/1048576).toFixed(2)}MB，上传中...`;
+        }catch(e){ if(!isMp3){ $('cloudSt').textContent='解码失败: '+f.name; $('cloudUpBtn').disabled=false; return; } }
+      }
+    }else{ $('cloudSt').textContent=`(${i+1}/${fs.length}) 正在上传 ${title}...`; }
+    const r=await fetch(`${api}/api/cloud/upload?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}`,{
+      method:'POST', headers:{'X-Upload-Pin':pin,'Content-Type':'audio/mpeg'}, body:payload
+    });
+    if(!r.ok){ $('cloudSt').textContent='上传失败：口令错误或接口异常'; $('cloudUpBtn').disabled=false; return; }
+  }
+  $('cloudUpBtn').disabled=false; $('cloudFiles').value='';
+  $('cloudSt').textContent='全部上传成功！点下方「极速播」即可零卡顿播放';
+  toast('云歌单上传完成'); loadCloudList();
+}
+async function delCloudSong(id){
+  const api=$('musicApi').value.trim().replace(/\/+$/,'');
+  let pin=($('cloudPin').value||localStorage.getItem('ltv_cpin')||'').trim();
+  if(!pin){ pin=(prompt('请输入云歌单管理口令：')||'').trim(); if(!pin) return; localStorage.setItem('ltv_cpin',pin); }
+  if(!confirm('确定删除这首云端歌曲？')) return;
+  const r=await fetch(`${api}/api/cloud?id=${encodeURIComponent(id)}`,{method:'DELETE',headers:{'X-Upload-Pin':pin}});
+  if(r.ok){ toast('已从云歌单删除'); loadCloudList(); } else toast('删除失败：口令错误');
 }
 async function saveMusicApi(){
   const u=$('musicApi').value.trim().replace(/\/+$/,'');
@@ -780,7 +858,8 @@ async function loadCloudList(){
       <div class="item">
         <span class="name"><svg class="ic ic-pri"><use href="#i-cloud"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')} (${s.sizeKB||0}KB)</span></span>
         <button class="btn" style="padding:5px 12px;font-size:12px" onclick="playCloudFast('${esc(s.streamUrl)}','${esc(s.title.slice(0,22))}')">极速播</button>
-      </div>`).join(''):'<div class="muted">云歌单还是空的，点右上角「传歌后台」传几首 MP3 吧</div>';
+        <button class="btn del" onclick="delCloudSong('${esc(s.id)}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-trash"/></svg></button>
+      </div>`).join(''):'<div class="muted">云歌单还是空的，点右上角「传云歌」批量上传 MP3/FLAC 吧</div>';
   }catch(e){ $('cloudList').innerHTML='<div class="muted">加载云歌单失败，请检查接口地址</div>'; }
 }
 // 极速零卡顿播放：浏览器先吃代理 1 秒拉下整首 MP3 → 局域网 1.5 秒秒推到小电视 8MB PSRAM 内存离线播！
