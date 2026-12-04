@@ -558,6 +558,18 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
               <button class="seg-tab" data-s="0" onclick="setSlide(0)">定格</button>
             </div>
           </div>
+          <div class="toggle-row" style="flex-wrap:wrap">
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-sparkle"/></svg>换台转场特效</div><div class="muted">点选即预览，「随机」每次换台效果不同</div></div>
+            <div class="seg-tabs" id="transTabs">
+              <button class="seg-tab" data-t="0" onclick="setTrans(0)">樱花帘幕</button>
+              <button class="seg-tab" data-t="1" onclick="setTrans(1)">百叶窗</button>
+              <button class="seg-tab" data-t="2" onclick="setTrans(2)">爱心绽放</button>
+              <button class="seg-tab" data-t="3" onclick="setTrans(3)">中心展开</button>
+              <button class="seg-tab" data-t="4" onclick="setTrans(4)">马赛克</button>
+              <button class="seg-tab active" data-t="5" onclick="setTrans(5)">随机</button>
+              <button class="seg-tab" data-t="6" onclick="setTrans(6)">关闭</button>
+            </div>
+          </div>
         </div>
 
         <div class="col-stack">
@@ -752,6 +764,7 @@ async function refresh(){
     $('swOff').checked=!!d.screenOff;
     document.querySelectorAll('#knobTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.k)===(d.knobMode||0)));
     document.querySelectorAll('#slideTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.s)===(d.slideSec??10)));
+    document.querySelectorAll('#transTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.t)===(d.trans??5)));
 
     $('mList').innerHTML=d.music.length?d.music.map(m=>`
       <div class="item ${d.playing&&d.track===m.name?'playing':''}">
@@ -957,6 +970,12 @@ async function saveDisplay(){
 async function setKnobMode(k){
   await fetch(`/api/display?knob=${k}`);
   toast('旋钮模式已切换'); refresh();
+}
+async function setTrans(n){
+  await fetch(`/api/display?trans=${n}`);
+  document.querySelectorAll('#transTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.t)===n));
+  if(n!==6){ await fetch('/api/tv?ch='+(lastState.channel||0)); }
+  toast('换台特效已切换'); refresh();
 }
 async function setSlide(s){
   await fetch(`/api/display?slide=${s}`);

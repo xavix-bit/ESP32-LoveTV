@@ -354,12 +354,65 @@ static void tftDrawHeart(int cx, int cy, int s, uint16_t color, bool glossy = fa
 }
 
 // 轻量换台扫描线转场
-static void tftDrawStaticTransition() {
-  for (int y = 0; y < TFT_H; y += 30) {
-    tftFillRect(0, y, TFT_W, 15, C_DARK);
-    tftFillRect(0, y + 15, TFT_W, 15, C_CARD2);
+static int tvTransStyle = 5; // 0=樱花帘幕 1=百叶窗 2=爱心绽放 3=中心展开 4=樱花马赛克 5=随机 6=关闭
+
+static void transCurtain() {
+  for (int x = 0; x < TFT_W; x += 40) {
+    tftFillRect(x, 0, 40, TFT_H, C_PINK_DK);
+    tftFillRect(x + 36, 0, 4, TFT_H, C_PINK);
+    delay(10);
   }
-  delay(25);
+}
+
+static void transBlinds() {
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = pass; i < 12; i += 2) {
+      tftFillRect(0, i * 20, TFT_W, 20, pass == 0 ? C_PINK_DK : C_BORDER);
+      delay(8);
+    }
+  }
+}
+
+static void transHeart() {
+  static const int S[5] = {6, 12, 20, 30, 36};
+  static const uint16_t COL[5] = {C_ROSE, C_PINK, C_PINK_DK, C_CARD2, C_DARK};
+  for (int i = 0; i < 5; i++) {
+    tftDrawHeart(TFT_W / 2, TFT_H / 2, S[i], COL[i], false);
+    delay(8);
+  }
+}
+
+static void transIris() {
+  static const uint16_t COL[5] = {C_PINK, C_PINK_DK, C_BORDER, C_CARD2, C_DARK};
+  static const int PCT[5] = {15, 35, 60, 85, 100};
+  for (int i = 0; i < 5; i++) {
+    int w = TFT_W * PCT[i] / 100, h = TFT_H * PCT[i] / 100;
+    tftFillRoundRect((TFT_W - w) / 2, (TFT_H - h) / 2, w, h, 16, COL[i]);
+    delay(10);
+  }
+}
+
+static void transMosaic() {
+  static const uint16_t COL[4] = {C_PINK_DK, C_CARD2, C_BORDER, C_PINK};
+  const int cols = TFT_W / 16, rows = TFT_H / 16, n = cols * rows; // 20x15=300 块
+  for (int i = 0; i < n; i++) {
+    int k = (i * 173) % n; // 173 与 300 互质，得到不重复的伪随机顺序
+    tftFillRect((k % cols) * 16, (k / cols) * 16, 16, 16, COL[(k * 7 + k / cols) % 4]);
+    if (i % 25 == 24) delay(6);
+  }
+}
+
+static void tftDrawStaticTransition() {
+  int s = tvTransStyle;
+  if (s == 6) return;
+  if (s < 0 || s > 5 || s == 5) s = (int)(esp_random() % 5);
+  switch (s) {
+    case 0: transCurtain(); break;
+    case 1: transBlinds();  break;
+    case 2: transHeart();   break;
+    case 3: transIris();    break;
+    default: transMosaic(); break;
+  }
 }
 
 // -------------------- TJpgDec 实时解码 320x240 JPEG --------------------

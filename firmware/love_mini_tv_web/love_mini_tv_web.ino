@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.5.0";
+const char* FW_VER  = "v1.5.1";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -739,6 +739,7 @@ void setupWebRoutes() {
     json += "\"nightMode\":" + String(tvNightMode ? "true" : "false") + ",";
     json += "\"screenOff\":" + String(tvScreenOff ? "true" : "false") + ",";
     json += "\"slideSec\":" + String(slideSec) + ",";
+    json += "\"trans\":" + String(tvTransStyle) + ",";
     json += "\"weatherTemp\":" + String(weatherTemp, 1) + ",";
     json += "\"weatherCode\":" + String(weatherCode) + ",";
     json += "\"weatherCity\":\"" + jsonEsc(weatherCity) + "\",";
@@ -880,6 +881,10 @@ void setupWebRoutes() {
     if (server.hasArg("slide")) {
       slideSec = constrain(server.arg("slide").toInt(), 0, 300);
       prefs.putInt("slideSec", slideSec);
+    }
+    if (server.hasArg("trans")) {
+      tvTransStyle = constrain(server.arg("trans").toInt(), 0, 6);
+      prefs.putInt("trans", tvTransStyle);
     }
     if (server.hasArg("reinit")) {
       tftInit();
@@ -1281,6 +1286,7 @@ void setup() {
   tvNightMode  = prefs.getBool("night", false);
   knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 4);
   slideSec     = constrain(prefs.getInt("slideSec", 10), 0, 300);
+  tvTransStyle = constrain(prefs.getInt("trans", 5), 0, 6);
   playMode     = prefs.getString("playMode", "seq");
 
   initStorage();
@@ -1290,7 +1296,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.5.0", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.5.1", C_ROSE, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
