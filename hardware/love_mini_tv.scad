@@ -42,14 +42,14 @@ scr_win_h = 37.2;
 scr_x = -pcb_w / 2 + 9.3 + scr_win_w / 2; // ≈ -17.8 mm
 scr_z = 0.0;
 
-// --- 右上角 EC11 大旋钮 & 右下角 K0 黑键 ---
+// --- 右上角 EC11 大旋钮 (拔掉旋钮帽后仅 6mm 金属轴穿过 8.2mm 小孔，从外侧再扣回 14.5mm 旋钮帽 = 零缝隙!) ---
 knob_x = pcb_w / 2 - 11.2;  // ≈ +40.65 mm
 knob_z = pcb_h / 2 - 12.2;  // ≈ +16.05 mm
-knob_hole_d = 16.5;
+knob_hole_d = 8.2;          // 只穿金属轴，外部被 14.5mm 旋钮帽完全盖住，严丝合缝！
 
 k0_x = pcb_w / 2 - 11.7;    // ≈ +40.15 mm
 k0_z = -pcb_h / 2 + 14.2;   // ≈ -14.05 mm
-k0_hole_d = 8.5;
+k0_hole_d = 7.3;            // 6.5mm 黑键 + 每边仅 0.4mm 顺滑微缝，完全不露内部
 
 // --- 方形喇叭专属卡槽 (28 x 28 x 10 mm) ---
 spk_w = 28.6;
@@ -135,21 +135,15 @@ module tv_body() {
                     }
         }
 
-        // 6) 右上角 EC11 大旋钮过孔 + 浅凹饰环
+        // 6) 右上角 EC11 旋钮轴孔 (8.2mm，外侧被 14.5mm 旋钮帽完全遮盖)
         translate([knob_x, -eps, knob_z])
             rotate([-90, 0, 0])
                 cylinder(d = knob_hole_d, h = 6.0);
-        translate([knob_x, -eps, knob_z])
-            rotate([-90, 0, 0])
-                cylinder(d = knob_hole_d + 4.0, h = 0.7);
 
-        // 7) 右下角 K0 独立黑键过孔 + 浅凹饰环
+        // 7) 右下角 K0 独立黑键孔 (7.3mm 紧密贴合)
         translate([k0_x, -eps, k0_z])
             rotate([-90, 0, 0])
                 cylinder(d = k0_hole_d, h = 6.0);
-        translate([k0_x, -eps, k0_z])
-            rotate([-90, 0, 0])
-                cylinder(d = k0_hole_d + 3.6, h = 0.7);
 
         // 8) 底部 4 个复古圆锥腿插孔 (直径 4.9mm，适配 4.6mm 插销，点一滴胶即牢)
         for (sx = [-1, 1], sy = [-1, 1]) {
