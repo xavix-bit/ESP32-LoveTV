@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.4.5";
+const char* FW_VER  = "v1.4.51";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -861,11 +861,13 @@ void setupWebRoutes() {
   server.on("/api/display", HTTP_GET, []() {
     if (server.hasArg("bri")) {
       tvBrightness = constrain(server.arg("bri").toInt(), 10, 100);
+      nightOverride = true;
       prefs.putInt("bri", tvBrightness);
       showOSD("BRI " + String(tvBrightness) + "%", tvBrightness);
     }
     if (server.hasArg("night")) {
       tvNightMode = (server.arg("night").toInt() != 0);
+      nightOverride = false;
       prefs.putBool("night", tvNightMode);
     }
     if (server.hasArg("off")) {
@@ -1085,6 +1087,7 @@ void tvLoopTick() {
         osdPendingKind = 1;
       } else if (knobMode == 3) {
         tvBrightness = constrain(tvBrightness + steps * 5, 10, 100);
+        nightOverride = true;
         applyBacklight();
         briSavePending = true;
         briLastAdjMs = now;
@@ -1275,7 +1278,7 @@ void setup() {
   prefs.begin("lovetv", false);
   volPercent   = prefs.getInt("vol", 45);
   tvBrightness = prefs.getInt("bri", 85);
-  tvNightMode  = prefs.getBool("night", true);
+  tvNightMode  = prefs.getBool("night", false);
   knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 4);
   slideSec     = constrain(prefs.getInt("slideSec", 10), 0, 300);
   playMode     = prefs.getString("playMode", "seq");
@@ -1287,7 +1290,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.4.5", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.51", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

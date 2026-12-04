@@ -154,23 +154,29 @@ static void tftDrawGradBar(int x, int y, int w, int h) {
   tftSPI.endTransaction();
 }
 
-// -------------------- PWM 无级背光与夜间护眼 --------------------
+// -------------------- PWM 无级背光 (人眼伽马校正曲线 + 智能夜间护眼) --------------------
 static int  tvBrightness = 85;
-static bool tvNightMode  = true;
+static bool tvNightMode  = false;
 static bool tvScreenOff  = false;
+static bool nightOverride = false; // 夜间手动拧亮后临时解除 15% 限制
 static int  lastPwmVal   = -1;
 
 static void applyBacklight() {
   int pct = tvBrightness;
   if (tvScreenOff) {
     pct = 0;
-  } else if (tvNightMode) {
+  } else if (tvNightMode && !nightOverride) {
     struct tm ti;
     if (getLocalTime(&ti, 2)) {
       if (ti.tm_hour >= 23 || ti.tm_hour < 7) pct = min(pct, 15);
     }
   }
-  int pwm = (pct <= 0) ? 0 : map(constrain(pct, 5, 100), 0, 100, 12, 255);
+  // 人眼伽马非线性曲线 (pwm ∝ pct²)，10%~100% 每一格亮度变化肉眼清晰可见！
+  int pwm = 0;
+  if (pct > 0) {
+    int p = constrain(pct, 1, 100);
+    pwm = max(4, (p * p * 255) / 10000);
+  }
   if (pwm != lastPwmVal) {
     lastPwmVal = pwm;
     ledcWrite(TFT_BLK, pwm);
