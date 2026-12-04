@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.5.1";
+const char* FW_VER  = "v1.5.2";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -1166,7 +1166,7 @@ void tvLoopTick() {
           else                         { playMode = "seq";  showOSD("LOOP: SEQ",  -1, 2000); }
           prefs.putString("playMode", playMode);
         } else {
-          photoIdx++; tvChannel = 0; tvDirty = true; lastSlideMs = now;
+          if (tvChannel == 0) { photoIdx++; tvDirty = true; lastSlideMs = now; }
         }
       } else {
         encWaitSecond = true;
@@ -1181,7 +1181,6 @@ void tvLoopTick() {
     knobMode = (knobMode + 1) % 5;
     prefs.putInt("knobMode", knobMode);
     static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
-    if (knobMode == 1 && tvChannel != 0) { tvChannel = 0; tvDirty = true; }
     showOSD(MTXT[knobMode], -1, 2000);
   }
 
@@ -1296,7 +1295,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.5.1", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.5.2", C_ROSE, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
