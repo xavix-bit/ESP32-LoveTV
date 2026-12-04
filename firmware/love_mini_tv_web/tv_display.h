@@ -589,21 +589,33 @@ static void renderLoveDaysChannel(const String& loveDate, const String& ip) {
 // -------------------- CH 3: 精致 Bento 时钟天气 + 峰值悬浮频谱音响 --------------------
 static int visPeak[14] = {0};
 
-static void drawAudioVisualizer(bool active) {
+static void drawAudioVisualizer(bool active, int audioLvl = 0) {
   static const uint16_t BAR_COL[14] = {
     C_ROSE, C_ROSE, C_PINK, C_PINK, C_ORANGE, C_GOLD, C_GOLD,
     C_MINT, C_MINT, C_CYAN, C_CYAN, C_PINK, C_ROSE, C_ROSE
   };
+  // 真实音乐能量包络权重曲线（中间低音/人声更饱满，两侧高频微颤）
+  static const uint8_t BAND_W[14] = {55, 70, 82, 92, 98, 100, 100, 96, 90, 84, 76, 68, 60, 52};
   const int baseX = 24, topY = 174, barW = 12, totalH = 42, maxH = 38;
   uint16_t bgSw   = swap16(C_CARD2);
   uint16_t peakSw = swap16(C_CREAM);
   uint16_t dimSw  = swap16(C_DIM);
+  static uint8_t smoothH[14] = {3};
 
-  // 每根频谱柱在内存中一次性拼好整块像素再 1 次 SPI 发出，彻底消除擦除导致的黑影与闪烁！
   for (int i = 0; i < 14; i++) {
-    int h = active ? (6 + (esp_random() % (maxH - 6))) : 3;
+    int targetH = 3;
+    if (active) {
+      int jitter = (int)(esp_random() % 11) - 4; // 细微频段差异
+      int scaled = (audioLvl * BAND_W[i]) / 100 + jitter;
+      targetH = constrain(scaled * maxH / 100, 4, maxH);
+    }
+    // 升快降慢，模拟专业音乐频谱阻尼感
+    if (targetH > smoothH[i]) smoothH[i] = targetH;
+    else if (smoothH[i] > targetH) smoothH[i] = max(targetH, (int)smoothH[i] - 4);
+    int h = smoothH[i];
+
     if (h >= visPeak[i]) visPeak[i] = h;
-    else if (visPeak[i] > 3) visPeak[i] -= 2;
+    else if (visPeak[i] > 3) visPeak[i] -= 1;
 
     uint16_t colSw = active ? swap16(BAR_COL[i]) : dimSw;
     int barTop  = totalH - h;
@@ -628,7 +640,7 @@ static void drawAudioVisualizer(bool active) {
   }
 }
 
-static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, int volPct) {
+static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, int volPct, int audioLvl = 0) {
   static String lastHm = "", lastSec = "", lastDate = "";
   static int lastVolShown = -1;
   static int lastPlayShown = -1;
@@ -700,7 +712,7 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
     snprintf(vTag, sizeof(vTag), "VOL %3d%%", volPct);
     tftDrawText(246, 150, vTag, C_PINK, C_CARD2, 1);
   }
-  drawAudioVisualizer(playing);
+  drawAudioVisualizer(playing, audioLvl);
 }
 
 // -------------------- CH 4: 浪漫星空 + 无闪烁呼吸大爱心 --------------------

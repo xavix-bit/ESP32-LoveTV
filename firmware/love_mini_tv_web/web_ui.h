@@ -260,6 +260,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
   <symbol id="i-repeat" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
   <symbol id="i-remote" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><line x1="10" y1="14" x2="14" y2="14"/><line x1="10" y1="18" x2="14" y2="18"/></symbol>
   <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m2 7 10 6 10-6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></symbol>
 </svg>
 
 <div class="orbs"><div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div></div>
@@ -479,6 +480,15 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
               <button class="seg-tab" data-k="2" onclick="setKnobMode(2)">亮度</button>
             </div>
           </div>
+          <div class="toggle-row">
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-image"/></svg>相册轮播间隔</div><div class="muted">选「定格」可一直停留展示当前合照或情话卡片</div></div>
+            <div class="seg-tabs" id="slideTabs">
+              <button class="seg-tab" data-s="5" onclick="setSlide(5)">5秒</button>
+              <button class="seg-tab active" data-s="10" onclick="setSlide(10)">10秒</button>
+              <button class="seg-tab" data-s="30" onclick="setSlide(30)">30秒</button>
+              <button class="seg-tab" data-s="0" onclick="setSlide(0)">定格</button>
+            </div>
+          </div>
         </div>
 
         <div class="col-stack">
@@ -669,11 +679,13 @@ async function refresh(){
     $('swNight').checked=!!d.nightMode;
     $('swOff').checked=!!d.screenOff;
     document.querySelectorAll('#knobTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.k)===(d.knobMode||0)));
+    document.querySelectorAll('#slideTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.s)===(d.slideSec??10)));
 
     $('mList').innerHTML=d.music.length?d.music.map(m=>`
       <div class="item ${d.playing&&d.track===m.name?'playing':''}">
         <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(m.title||m.name)} <span class="muted">(${m.kb}KB)</span></span>
         <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="play('${m.name}')">播放</button>
+        <button class="btn sec" style="padding:5px 8px" title="改歌名" onclick="renameSong('${m.name}','${esc(m.title||m.name)}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-edit"/></svg></button>
         <button class="btn del" onclick="delFile('/music/${m.name}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-trash"/></svg></button>
       </div>`).join(''):'<div class="muted" style="padding:12px 0">还没有上传歌曲，快传一首你们喜欢的 MP3 吧</div>';
 
@@ -702,6 +714,16 @@ async function saveDisplay(){
 async function setKnobMode(k){
   await fetch(`/api/display?knob=${k}`);
   toast('旋钮模式已切换'); refresh();
+}
+async function setSlide(s){
+  await fetch(`/api/display?slide=${s}`);
+  toast(s===0?'已定格当前照片':'轮播间隔已设为 '+s+' 秒'); refresh();
+}
+async function renameSong(fname,oldTitle){
+  const t=prompt('输入新的歌曲显示名称：',oldTitle);
+  if(!t||!t.trim()) return;
+  await fetch(`/api/rename?f=${encodeURIComponent(fname)}&t=${encodeURIComponent(t.trim())}`);
+  toast('歌名已更新'); refresh();
 }
 async function reinitScreen(){
   await fetch('/api/display?reinit=1');

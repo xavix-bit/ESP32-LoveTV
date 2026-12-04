@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.2.52";
+const char* FW_VER  = "v1.3.0";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -53,6 +53,8 @@ volatile bool isPaused   = false;
 volatile bool stopReq    = false;
 volatile bool beepReq    = false;
 volatile int  volPercent = 45;
+volatile int  audioLevel = 0;   // 实时真实音频能量 (0..100，驱动真·节拍频谱)
+int slideSec             = 10;  // 相册轮播间隔秒数 (0=定格锁定当前照片)
 int currentSampleRate    = 0;
 String playMode          = "seq"; // seq | rand | one
 
@@ -111,16 +113,35 @@ String lookupSongTitle(const String& fname) {
 }
 
 void saveSongTitle(const String& fname, const String& title) {
-  if (!storage || title.length() == 0) return;
+  if (!storage || fname.length() == 0) return;
   String cleanTitle = title;
   cleanTitle.replace("\t", " ");
   cleanTitle.replace("\r", "");
   cleanTitle.replace("\n", "");
-  File f = storage->open("/music_titles.txt", "a");
-  if (f) {
-    f.println(fname + "\t" + cleanTitle);
-    f.close();
+  // 重写映射表，支持修改已有歌曲的中文显示名
+  String all = "";
+  bool replaced = false;
+  if (storage->exists("/music_titles.txt")) {
+    File r = storage->open("/music_titles.txt", "r");
+    if (r) {
+      while (r.available()) {
+        String line = r.readStringUntil('\n');
+        line.trim();
+        if (line.length() == 0) continue;
+        int tab = line.indexOf('\t');
+        if (tab > 0 && line.substring(0, tab) == fname) {
+          if (cleanTitle.length() > 0) all += fname + "\t" + cleanTitle + "\n";
+          replaced = true;
+        } else {
+          all += line + "\n";
+        }
+      }
+      r.close();
+    }
   }
+  if (!replaced && cleanTitle.length() > 0) all += fname + "\t" + cleanTitle + "\n";
+  File w = storage->open("/music_titles.txt", "w");
+  if (w) { w.print(all); w.close(); }
 }
 
 void setI2SRate(int rate) {
@@ -214,14 +235,21 @@ void playMP3File(File& f) {
       if (samples > 0) {
         setI2SRate(info.hz);
         float gain = (volPercent / 100.0f) * 0.72f;
+        int32_t peak = 0;
         if (info.channels == 2) {
           for (int i = 0; i < samples; i++) {
             int32_t m = ((int32_t)pcmBuf[i * 2] + (int32_t)pcmBuf[i * 2 + 1]) >> 1;
+            int32_t a = abs(m); if (a > peak) peak = a;
             monoOut[i] = (int16_t)(m * gain);
           }
         } else {
-          for (int i = 0; i < samples; i++) monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+          for (int i = 0; i < samples; i++) {
+            int32_t a = abs((int32_t)pcmBuf[i]); if (a > peak) peak = a;
+            monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+          }
         }
+        int lvl = constrain((int)(peak * 115 / 32767), 0, 100);
+        audioLevel = (audioLevel * 2 + lvl * 3) / 5;
         i2s.write((uint8_t*)monoOut, samples * sizeof(int16_t));
       }
     }
@@ -349,6 +377,7 @@ void audioTask(void* param) {
     if (currentSampleRate != 0) i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
     isPlaying = false;
     isPaused = false;
+    audioLevel = 0;
 
     bool naturalEnd = (!stopReq && !hasNewPlayReq());
     if (stopReq) currentTrack = "";
@@ -465,6 +494,7 @@ void setupWebRoutes() {
     json += "\"brightness\":" + String(tvBrightness) + ",";
     json += "\"nightMode\":" + String(tvNightMode ? "true" : "false") + ",";
     json += "\"screenOff\":" + String(tvScreenOff ? "true" : "false") + ",";
+    json += "\"slideSec\":" + String(slideSec) + ",";
     json += "\"weatherTemp\":" + String(weatherTemp, 1) + ",";
     json += "\"weatherCode\":" + String(weatherCode) + ",";
     json += "\"weatherCity\":\"" + jsonEsc(weatherCity) + "\",";
@@ -538,6 +568,10 @@ void setupWebRoutes() {
       knobMode = constrain(server.arg("knob").toInt(), 0, 2);
       prefs.putInt("knobMode", knobMode);
     }
+    if (server.hasArg("slide")) {
+      slideSec = constrain(server.arg("slide").toInt(), 0, 300);
+      prefs.putInt("slideSec", slideSec);
+    }
     if (server.hasArg("reinit")) {
       tftInit();
       tvDirty = true;
@@ -551,6 +585,15 @@ void setupWebRoutes() {
     if (server.hasArg("lat"))  prefs.putString("wLat",  server.arg("lat"));
     if (server.hasArg("lon"))  prefs.putString("wLon",  server.arg("lon"));
     weatherFetchReq = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/rename", HTTP_GET, []() {
+    String f = server.arg("f"), t = server.arg("t");
+    if (f.length() > 0 && t.length() > 0) {
+      saveSongTitle(f, t);
+      refreshDirCache();
+    }
     server.send(200, "text/plain", "OK");
   });
 
@@ -856,7 +899,7 @@ void tvLoopTick() {
     }
     if      (tvChannel == 0) { renderPhotoChannel(storage); lastSlideMs = now; }
     else if (tvChannel == 1) { renderLoveDaysChannel(prefs.getString("loveDate", "2024-05-20"), ip); }
-    else if (tvChannel == 2) { renderClockChannel(true, ip, playingNow, volPercent); lastClockMs = now; }
+    else if (tvChannel == 2) { renderClockChannel(true, ip, playingNow, volPercent, audioLevel); lastClockMs = now; }
     else if (tvChannel == 3) { renderFireworkFrame(true); lastAnimMs = now; }
 
     if (showChBadge) {
@@ -864,17 +907,17 @@ void tvLoopTick() {
       showOSD(b, -1, 2600);
     }
   } else {
-    if (tvChannel == 0 && !osdActive && now - lastSlideMs > 10000) {
+    if (tvChannel == 0 && !osdActive && slideSec > 0 && now - lastSlideMs > (uint32_t)slideSec * 1000UL) {
       photoIdx++;
       renderPhotoChannel(storage);
       lastSlideMs = now;
     } else if (tvChannel == 2) {
       bool bottomBarBlocking = (osdActive && osdBarPct >= 0);
       if (now - lastClockMs > 1000) {
-        renderClockChannel(false, ip, playingNow, volPercent);
+        renderClockChannel(false, ip, playingNow, volPercent, audioLevel);
         lastClockMs = now;
-      } else if (playingNow && !bottomBarBlocking && now - lastVisMs > 110) {
-        drawAudioVisualizer(true);
+      } else if (playingNow && !bottomBarBlocking && now - lastVisMs > 85) {
+        drawAudioVisualizer(true, audioLevel);
         lastVisMs = now;
       }
     } else if (tvChannel == 3 && !osdActive && now - lastAnimMs > 140) {
@@ -893,6 +936,7 @@ void setup() {
   tvBrightness = prefs.getInt("bri", 85);
   tvNightMode  = prefs.getBool("night", true);
   knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 2);
+  slideSec     = constrain(prefs.getInt("slideSec", 10), 0, 300);
   playMode     = prefs.getString("playMode", "seq");
 
   initStorage();
@@ -902,7 +946,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.2.52", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.3.0", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
