@@ -96,6 +96,7 @@ static void tftFillRect(int x, int y, int w, int h, uint16_t color) {
   if (y < 0) { h += y; y = 0; }
   if (x + w > TFT_W) w = TFT_W - x;
   if (y + h > TFT_H) h = TFT_H - y;
+  if (w <= 0 || h <= 0) return; // 裁剪后完全在屏幕外的矩形直接丢弃，防止负宽度导致超大 SPI 传输死机
 
   uint16_t sw = swap16(color);
   for (int i = 0; i < w; i++) lineBuf[i] = sw;
@@ -328,7 +329,7 @@ static void tftDrawTextCenter(int cx, int y, const char* s, uint16_t fg, uint16_
   tftDrawText(cx - w / 2, y, s, fg, bg, scale);
 }
 
-// 高清立体像素爱心 (带高光点)
+// 高清立体像素爱心 (按行合并连续像素，单颗仅 11 次 SPI 传输)
 static void tftDrawHeart(int cx, int cy, int s, uint16_t color, bool glossy = false) {
   static const uint16_t HEART[9] = {
     0b00110001100,
@@ -344,22 +345,28 @@ static void tftDrawHeart(int cx, int cy, int s, uint16_t color, bool glossy = fa
   int x0 = cx - (11 * s) / 2;
   int y0 = cy - (9 * s) / 2;
   for (int r = 0; r < 9; r++) {
-    for (int c = 0; c < 11; c++) {
-      if (HEART[r] & (1 << (10 - c))) {
-        uint16_t col = (glossy && ((r == 2 && c == 2) || (r == 2 && c == 3) || (r == 3 && c == 2))) ? C_WHITE : color;
-        tftFillRect(x0 + c * s, y0 + r * s, s, s, col);
-      }
+    int c = 0;
+    while (c < 11) {
+      if (!(HEART[r] & (1 << (10 - c)))) { c++; continue; }
+      int start = c;
+      while (c < 11 && (HEART[r] & (1 << (10 - c)))) c++;
+      tftFillRect(x0 + start * s, y0 + r * s, (c - start) * s, s, color);
     }
+  }
+  if (glossy) {
+    tftFillRect(x0 + 2 * s, y0 + 2 * s, 2 * s, s, C_WHITE);
+    tftFillRect(x0 + 2 * s, y0 + 3 * s, s, s, C_WHITE);
   }
 }
 
-// 轻量换台扫描线转场
+// 轻量换台转场 (全部控制为低 SPI 事务数 + yield，杜绝切台花屏/死机)
 static int tvTransStyle = 5; // 0=樱花帘幕 1=百叶窗 2=爱心绽放 3=中心展开 4=樱花马赛克 5=随机 6=关闭
 
 static void transCurtain() {
   for (int x = 0; x < TFT_W; x += 40) {
     tftFillRect(x, 0, 40, TFT_H, C_PINK_DK);
     tftFillRect(x + 36, 0, 4, TFT_H, C_PINK);
+    yield();
     delay(10);
   }
 }
@@ -368,37 +375,41 @@ static void transBlinds() {
   for (int pass = 0; pass < 2; pass++) {
     for (int i = pass; i < 12; i += 2) {
       tftFillRect(0, i * 20, TFT_W, 20, pass == 0 ? C_PINK_DK : C_BORDER);
+      yield();
       delay(8);
     }
   }
 }
 
 static void transHeart() {
-  static const int S[5] = {6, 12, 20, 30, 36};
-  static const uint16_t COL[5] = {C_ROSE, C_PINK, C_PINK_DK, C_CARD2, C_DARK};
-  for (int i = 0; i < 5; i++) {
+  static const int S[4] = {6, 12, 19, 26}; // 最大 286x234，完全在屏幕内不越界
+  static const uint16_t COL[4] = {C_ROSE, C_PINK, C_PINK_DK, C_CARD2};
+  for (int i = 0; i < 4; i++) {
     tftDrawHeart(TFT_W / 2, TFT_H / 2, S[i], COL[i], false);
-    delay(8);
+    yield();
+    delay(14);
   }
+  tftFillScreen(C_DARK);
 }
 
 static void transIris() {
-  static const uint16_t COL[5] = {C_PINK, C_PINK_DK, C_BORDER, C_CARD2, C_DARK};
-  static const int PCT[5] = {15, 35, 60, 85, 100};
-  for (int i = 0; i < 5; i++) {
+  static const uint16_t COL[4] = {C_PINK, C_PINK_DK, C_CARD2, C_DARK};
+  static const int PCT[4] = {25, 50, 75, 100};
+  for (int i = 0; i < 4; i++) {
     int w = TFT_W * PCT[i] / 100, h = TFT_H * PCT[i] / 100;
-    tftFillRoundRect((TFT_W - w) / 2, (TFT_H - h) / 2, w, h, 16, COL[i]);
-    delay(10);
+    tftFillRect((TFT_W - w) / 2, (TFT_H - h) / 2, w, h, COL[i]);
+    yield();
+    delay(14);
   }
 }
 
 static void transMosaic() {
   static const uint16_t COL[4] = {C_PINK_DK, C_CARD2, C_BORDER, C_PINK};
-  const int cols = TFT_W / 16, rows = TFT_H / 16, n = cols * rows; // 20x15=300 块
+  const int cols = 8, rows = 6, n = cols * rows; // 8x6=48 块 (40x40)，轻量不堵 SPI
   for (int i = 0; i < n; i++) {
-    int k = (i * 173) % n; // 173 与 300 互质，得到不重复的伪随机顺序
-    tftFillRect((k % cols) * 16, (k / cols) * 16, 16, 16, COL[(k * 7 + k / cols) % 4]);
-    if (i % 25 == 24) delay(6);
+    int k = (i * 29) % n; // 29 与 48 互质，均匀伪随机覆盖全屏
+    tftFillRect((k % cols) * 40, (k / cols) * 40, 40, 40, COL[(k * 7 + k / cols) % 4]);
+    if (i % 8 == 7) { yield(); delay(6); }
   }
 }
 
