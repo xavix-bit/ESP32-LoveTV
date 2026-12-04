@@ -438,7 +438,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
           </div>
           <label class="row muted" style="margin-bottom:8px;cursor:pointer">
             <input type="checkbox" id="cloudComp" checked>
-            <span>自动压成 96kbps 单声道 MP3（省 75% 空间、0 卡顿，支持 MP3/FLAC/WAV/M4A）</span>
+            <span>小喇叭专属优化（32kHz 64kbps + 160Hz防破音 + 人声增强，10MB → ~1.5MB）</span>
           </label>
           <div class="row">
             <input type="file" id="cloudFiles" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="flex:1;font-size:12px">
@@ -778,14 +778,31 @@ function toggleCloudUp(){
   if(open && !$('cloudPin').value) $('cloudPin').value=localStorage.getItem('ltv_cpin')||'';
 }
 async function compressToMonoMp3(file, onProg){
+  // 1) 解码原始音频
   const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const ab=await ac.decodeAudioData(await file.arrayBuffer());
-  const len=ab.length, sr=ab.sampleRate, ch=ab.numberOfChannels;
-  const mono=new Int16Array(len);
-  const c0=ab.getChannelData(0), c1=ch>1?ab.getChannelData(1):null;
-  for(let i=0;i<len;i++){let v=c1?(c0[i]+c1[i])*0.5:c0[i];v=Math.max(-1,Math.min(1,v));mono[i]=v<0?v*32768:v*32767;}
+  const decoded=await ac.decodeAudioData(await file.arrayBuffer());
   ac.close();
-  const enc=new lamejs.Mp3Encoder(1,sr,96);
+
+  // 2) 32kHz 单声道离线声学管线：160Hz高通防破音 -> 2.6kHz人声清亮微增 -> 动态响度压缩
+  const targetSR=32000;
+  const targetLen=Math.ceil(decoded.duration*targetSR);
+  const off=new OfflineAudioContext(1,targetLen,targetSR);
+  const src=off.createBufferSource(); src.buffer=decoded;
+
+  const hp=off.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=160; hp.Q.value=0.7;
+  const eq=off.createBiquadFilter(); eq.type='peaking';  eq.frequency.value=2600; eq.Q.value=1.0; eq.gain.value=2.2;
+  const cmp=off.createDynamicsCompressor();
+  cmp.threshold.value=-16; cmp.knee.value=18; cmp.ratio.value=4; cmp.attack.value=0.005; cmp.release.value=0.15;
+
+  src.connect(hp); hp.connect(eq); eq.connect(cmp); cmp.connect(off.destination);
+  src.start(0);
+  const rendered=await off.startRendering();
+
+  // 3) 编码为 32kHz 64kbps 单声道 MP3 (10MB -> ~1.5MB，小喇叭人声更透更响不破音)
+  const ch0=rendered.getChannelData(0), len=ch0.length;
+  const mono=new Int16Array(len);
+  for(let i=0;i<len;i++){const v=Math.max(-1,Math.min(1,ch0[i]));mono[i]=v<0?v*32768:v*32767;}
+  const enc=new lamejs.Mp3Encoder(1,targetSR,64);
   const chunks=[]; const blk=1152*40;
   for(let i=0;i<len;i+=blk){
     const buf=enc.encodeBuffer(mono.subarray(i,Math.min(len,i+blk)));
@@ -968,7 +985,7 @@ async function upMusic(){
   $('mUpBtn').disabled=true;
   let payload=f, ext='.mp3';
   const isMp3=/\.mp3$/i.test(f.name);
-  if((!isMp3 || f.size>3*1024*1024) && typeof lamejs!=='undefined'){
+  if((!isMp3 || f.size>2*1024*1024) && typeof lamejs!=='undefined'){
     try{
       const origMB=(f.size/1048576).toFixed(1);
       $('mSt').textContent=`正在自动压缩 ${title} (${origMB}MB)...`;
