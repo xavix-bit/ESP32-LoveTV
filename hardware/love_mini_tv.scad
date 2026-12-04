@@ -305,15 +305,15 @@ module tv_preview_details() {
 
 // ==================== 7. 渲染分发 ====================
 if (show_which == "tv_body") {
-    rotate([-90, 0, 0]) tv_body();
+    rotate([90, 0, 0]) tv_body();
 } else if (show_which == "front_bezel") {
     rotate([90, 0, 0]) front_bezel();
 } else if (show_which == "back_cover") {
-    rotate([90, 0, 0]) back_cover();
+    rotate([-90, 0, 0]) back_cover();
 } else if (show_which == "tv_legs") {
     tv_legs_plate();
 } else if (show_which == "antenna_ears") {
-    rotate([90, 0, 0]) antenna_ears();
+    rotate([-90, 0, 0]) antenna_ears();
 } else if (show_which == "assembled") {
     color(c_body()) tv_body();
     translate([0, -explode_gap * 0.4, 0])
