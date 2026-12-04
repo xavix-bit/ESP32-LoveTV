@@ -473,12 +473,13 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <label class="sw"><input type="checkbox" id="swOff" onchange="saveDisplay()"><i></i></label>
           </div>
           <div class="toggle-row">
-            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-knob"/></svg>大旋钮默认模式</div><div class="muted">短按机身大旋钮也可随时在四者间循环切换</div></div>
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-knob"/></svg>大旋钮默认模式</div><div class="muted">短按大旋钮顺次切换；切歌模式下双击旋钮切循环模式</div></div>
             <div class="seg-tabs" id="knobTabs">
               <button class="seg-tab active" data-k="0" onclick="setKnobMode(0)">切台</button>
               <button class="seg-tab" data-k="1" onclick="setKnobMode(1)">翻相册</button>
               <button class="seg-tab" data-k="2" onclick="setKnobMode(2)">音量</button>
               <button class="seg-tab" data-k="3" onclick="setKnobMode(3)">亮度</button>
+              <button class="seg-tab" data-k="4" onclick="setKnobMode(4)">切歌</button>
             </div>
           </div>
           <div class="toggle-row">
@@ -584,7 +585,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
   <div class="modal">
     <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-book"/></svg>复古小电视 · 快速上手</h3><button class="btn sec" style="padding:5px 8px" onclick="openGuide(false)"><svg class="ic"><use href="#i-close"/></svg></button></div>
     <ul>
-      <li><b>大旋钮（EC11）</b>：<b>短按一下</b>顺次切换 4 种模式（<b>切频道 → 翻相册 → 调音量 → 调亮度</b>）；翻相册模式左右拧前后翻图；<b>按住拧</b>随时快调音量；<b>双击</b>下一张照片。</li>
+      <li><b>大旋钮（EC11）</b>：<b>短按一下</b>顺次切换 5 档（<b>切台 → 翻相册 → 音量 → 亮度 → 切歌</b>）；切歌档左右拧切上下首、<b>双击</b>切「列表/单曲/随机/单次」循环；任意档<b>按住拧</b>快调音量。</li>
       <li><b>独立黑键（K0）</b>：单击 播放/暂停；<b>双击</b> 切下一首歌；<b>长按 1 秒</b> 一键息屏/亮屏。</li>
       <li><b>拍立得情话卡片</b>：在「相册与情话卡」输入任意中文，选模板一键生成高清 320×240 卡片推送到电视。</li>
       <li><b>云端 OTA 升级</b>：连上家里 Wi-Fi 后，点「检查云端更新」即可隔空自动拉取最新固件，屏幕实时显示下载进度条。</li>
@@ -638,7 +639,7 @@ async function refresh(){
     $('hIp').textContent=d.ip;
     $('hRssi').textContent=(d.rssi||0)+' dBm';
     $('hUp').textContent=fmtUp(d.uptimeSec||0);
-    const km=['切台','翻相册','音量','亮度'][d.knobMode||0]||'切台';
+    const km=['切台','翻相册','音量','亮度','切歌'][d.knobMode||0]||'切台';
     $('hChKnob').textContent=`CH${(d.channel||0)+1} ${CH_NAMES[d.channel||0]} / ${km}`;
 
     $('mFlash').textContent=`${d.usedMB}/${d.totalMB}M`;

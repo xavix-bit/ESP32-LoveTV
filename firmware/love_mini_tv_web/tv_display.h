@@ -398,7 +398,7 @@ static int  tvChannel   = 0;
 static int  photoIdx    = 0;
 static bool tvDirty     = true;
 static bool tvStaticReq = false;
-static int  knobMode    = 0; // 0=切频道(CH), 1=翻相册(PIC), 2=调音量(VOL), 3=调亮度(BRI)
+static int  knobMode    = 0; // 0=切频道(CH), 1=翻相册(PIC), 2=调音量(VOL), 3=调亮度(BRI), 4=切歌(SONG)
 
 static uint32_t lastSlideMs = 0;
 static uint32_t lastClockMs = 0;

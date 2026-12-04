@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.3.1";
+const char* FW_VER  = "v1.3.2";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -565,7 +565,7 @@ void setupWebRoutes() {
       tvScreenOff = (server.arg("off").toInt() != 0);
     }
     if (server.hasArg("knob")) {
-      knobMode = constrain(server.arg("knob").toInt(), 0, 3);
+      knobMode = constrain(server.arg("knob").toInt(), 0, 4);
       prefs.putInt("knobMode", knobMode);
     }
     if (server.hasArg("slide")) {
@@ -757,12 +757,12 @@ void tvLoopTick() {
     applyBacklight();
   }
 
-  // 2) EC11 大旋钮旋转：0=切台(4脉冲+450ms) / 1=翻相册(4脉冲+320ms) / 2=音量(2脉冲) / 3=亮度(2脉冲)
+  // 2) EC11 大旋钮旋转：0=切台 / 1=翻相册 / 2=音量 / 3=亮度 / 4=切歌(左右拧上下首)
   bool encDown = (digitalRead(ENC_PUSH) == LOW);
   noInterrupts(); int d = encDelta; encDelta = 0; interrupts();
   if (d != 0) {
     encAcc += d;
-    bool isDiscrete = (!encDown && (knobMode == 0 || knobMode == 1));
+    bool isDiscrete = (!encDown && (knobMode == 0 || knobMode == 1 || knobMode == 4));
     int thresh = isDiscrete ? 4 : 2;
     int steps = 0;
     while (encAcc >= thresh)  { encAcc -= thresh; steps++; }
@@ -783,8 +783,15 @@ void tvLoopTick() {
         briLastAdjMs = now;
         osdPendingBar = true;
         osdPendingKind = 2;
+      } else if (knobMode == 4) {
+        // 切歌模式：右拧下一首，左拧上一首，450ms 防连跳
+        encAcc = 0;
+        if (now - lastChSwMs > 450) {
+          lastChSwMs = now;
+          playNextTrack(steps > 0 ? 1 : -1);
+          showOSD(steps > 0 ? "NEXT SONG" : "PREV SONG", -1, 1800);
+        }
       } else if (knobMode == 1) {
-        // 翻相册模式：一次拨动稳稳翻 1 张照片 (右=下一张，左=上一张)
         encAcc = 0;
         if (now - lastChSwMs > 320) {
           lastChSwMs = now;
@@ -794,7 +801,6 @@ void tvLoopTick() {
           lastSlideMs = now;
         }
       } else {
-        // 切频道模式：一次顺手拨动 = 稳稳只切 1 个台，450ms 内自动吞掉惯性余震脉冲！
         encAcc = 0;
         if (now - lastChSwMs > 450) {
           lastChSwMs = now;
@@ -837,7 +843,16 @@ void tvLoopTick() {
         tvScreenOff = false; applyBacklight();
       } else if (encWaitSecond && now - encLastClickMs < 350) {
         encWaitSecond = false;
-        photoIdx++; tvChannel = 0; tvDirty = true; lastSlideMs = now;
+        if (knobMode == 4) {
+          // 切歌模式下双击旋钮：一键切换循环模式 (列表循环 -> 单曲循环 -> 随机 -> 单次)
+          if      (playMode == "seq")  { playMode = "one";  showOSD("LOOP: ONE",  -1, 2000); }
+          else if (playMode == "one")  { playMode = "rand"; showOSD("LOOP: RAND", -1, 2000); }
+          else if (playMode == "rand") { playMode = "once"; showOSD("LOOP: ONCE", -1, 2000); }
+          else                         { playMode = "seq";  showOSD("LOOP: SEQ",  -1, 2000); }
+          prefs.putString("playMode", playMode);
+        } else {
+          photoIdx++; tvChannel = 0; tvDirty = true; lastSlideMs = now;
+        }
       } else {
         encWaitSecond = true;
         encLastClickMs = now;
@@ -848,9 +863,9 @@ void tvLoopTick() {
 
   if (encWaitSecond && now - encLastClickMs >= 350) {
     encWaitSecond = false;
-    knobMode = (knobMode + 1) % 4;
+    knobMode = (knobMode + 1) % 5;
     prefs.putInt("knobMode", knobMode);
-    static const char* MTXT[4] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI"};
+    static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
     if (knobMode == 1 && tvChannel != 0) { tvChannel = 0; tvDirty = true; }
     showOSD(MTXT[knobMode], -1, 2000);
   }
@@ -954,7 +969,7 @@ void setup() {
   volPercent   = prefs.getInt("vol", 45);
   tvBrightness = prefs.getInt("bri", 85);
   tvNightMode  = prefs.getBool("night", true);
-  knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 3);
+  knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 4);
   slideSec     = constrain(prefs.getInt("slideSec", 10), 0, 300);
   playMode     = prefs.getString("playMode", "seq");
 
@@ -965,7 +980,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.3.1", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.3.2", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
