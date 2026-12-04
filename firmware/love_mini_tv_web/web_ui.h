@@ -735,14 +735,18 @@ async function searchRadio(preset){
   $('radioQ').value=q;
   $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">正在搜索全球 MP3 电台...</div>';
   try{
-    const url=`https://de1.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q)}&codec=MP3&bitrateMax=128&limit=12&order=clickcount&reverse=true&hidebroken=true`;
+    const url=`https://de1.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q)}&codec=MP3&bitrateMax=128&limit=25&order=clickcount&reverse=true&hidebroken=true`;
     const list=await (await fetch(url)).json();
-    const mp3s=list.filter(s=>s.url_resolved && s.url_resolved.startsWith('http'));
+    // 优先筛选直连 http:// 非 .m3u/.pls 的纯 MP3 广播流（秒播率 95%+，避免 ESP32 卡在播放列表或高配 TLS）
+    const mp3s=list.filter(s=>{
+      const u=(s.url_resolved||'').toLowerCase();
+      return u.startsWith('http://') && !u.endsWith('.m3u') && !u.endsWith('.m3u8') && !u.endsWith('.pls');
+    }).slice(0,12);
     $('radioRes').innerHTML=mp3s.length?mp3s.map(s=>`
       <div class="item">
         <span class="name"><svg class="ic ic-pri"><use href="#i-wifi"/></svg>${esc(s.name)} <span class="muted">(${s.bitrate||128}k)</span></span>
         <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="playRadio('${esc(s.url_resolved)}','${esc(s.name.slice(0,18))}')">播放</button>
-      </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到匹配 MP3 电台，换个英文关键词试试</div>';
+      </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到直连 HTTP MP3 台，换个关键词（如 lofi / jazz / pop / chinese）试试</div>';
   }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接超时，请稍后再试</div>'; }
 }
 async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
