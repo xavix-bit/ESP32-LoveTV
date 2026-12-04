@@ -32,21 +32,24 @@ const int TFT_H = 240;
 // 精致深樱花夜色 + 柔雾霓虹 RGB565 调色板
 #define C_BLACK    0x0000
 #define C_WHITE    0xFFFF
-#define C_CREAM    0xF79E  // #F5F2F0 柔暖白
-#define C_DARK     0x1083  // #12101A 深夜紫炭底
-#define C_CARD     0x18E5  // #1C1C2A 玻璃深卡底
-#define C_CARD2    0x2146  // #252836 内嵌子卡片
-#define C_BORDER   0x31A8  // #343644 柔和描边
-#define C_ORANGE   0xFB25  // #FF6428 暖橙
-#define C_GOLD     0xFEA8  // #FFD440 柔金
+#define C_CREAM    0x59C5  // #5A3A2E 咸啡深棕 (主文字)
+#define C_DARK     0xFFBD  // #FBF4EE 奶油白屏幕底
+#define C_CARD     0xFFDE  // #FFF9F5 暖白卡片底
+#define C_CARD2    0xFF5D  // #FCE8EE 浅樱粉内嵌子卡片
+#define C_BORDER   0xF67A  // #F3CCD6 柔粉描边
+#define C_ORANGE   0xCBC9  // #C97B4B 拿铁棕橙
+#define C_GOLD     0xBBA7  // #B8743C 焦糖咸啡
 #define C_PINK     0xFBF5  // #FF7FA8 樱花粉
-#define C_PINK_DK  0x6148  // #642844 暗樱花底晕
+#define C_PINK_DK  0xFEDC  // #FFD9E4 浅樱粉底晕
 #define C_ROSE     0xF1CF  // #F33A7B 玫瑰粉
 #define C_RED      0xE9A7  // #EC343C 爱心红
 #define C_MINT     0x5F36  // #58E6B0 薄荷绿
-#define C_CYAN     0x861A  // #86C3D0 柔雾青
-#define C_GRAY     0x8C51  // #8C8A88 柔和灰
-#define C_DIM      0x39E8  // #3B3D44 暗槽灰
+#define C_CYAN     0x9B4A  // #9A6B55 摩卡棕 (副文字)
+#define C_GRAY     0xA470  // #A58F86 柔和咖灰
+#define C_DIM      0xEEDA  // #EBD9D2 浅粉空槽
+#define C_CLOUD    0xCE9C  // #C9D3E3 云朵灰蓝
+#define C_CLOUD2   0xDF3E  // #DDE5F0 云朵高光
+#define C_RAIN     0x6D5B  // #6FA8DC 雨滴蓝
 
 static SPIClass tftSPI(FSPI);
 static bool tftSpiBegun = false;
@@ -139,9 +142,9 @@ static void tftFillCircle(int cx, int cy, int r, uint16_t color) {
 static void tftDrawGradBar(int x, int y, int w, int h) {
   for (int i = 0; i < w; i++) {
     float t = (float)i / max(1, w - 1);
-    uint8_t r = (uint8_t)(255 * (1.0f - t) + 134 * t);
-    uint8_t g = (uint8_t)(127 * (1.0f - t) + 195 * t);
-    uint8_t b = (uint8_t)(168 * (1.0f - t) + 208 * t);
+    uint8_t r = (uint8_t)(255 * (1.0f - t) + 184 * t);
+    uint8_t g = (uint8_t)(127 * (1.0f - t) + 116 * t);
+    uint8_t b = (uint8_t)(168 * (1.0f - t) +  60 * t);
     uint16_t c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
     lineBuf[i] = swap16(c);
   }
@@ -467,18 +470,18 @@ static void drawWeatherIcon(int cx, int cy, int code) {
     tftFillRect(cx - 16, cy - 1, 4, 2, C_GOLD);
     tftFillRect(cx + 12, cy - 1, 4, 2, C_GOLD);
   } else if (code <= 48) {
-    tftFillCircle(cx - 5, cy + 1, 7, C_CREAM);
-    tftFillCircle(cx + 5, cy + 2, 6, C_CREAM);
-    tftFillCircle(cx, cy - 4, 7, C_WHITE);
-    tftFillRect(cx - 10, cy + 2, 20, 6, C_CREAM);
+    tftFillCircle(cx - 5, cy + 1, 7, C_CLOUD);
+    tftFillCircle(cx + 5, cy + 2, 6, C_CLOUD);
+    tftFillCircle(cx, cy - 4, 7, C_CLOUD2);
+    tftFillRect(cx - 10, cy + 2, 20, 6, C_CLOUD);
   } else {
-    tftFillCircle(cx - 5, cy - 2, 6, C_CYAN);
-    tftFillCircle(cx + 5, cy - 1, 5, C_CYAN);
-    tftFillCircle(cx, cy - 6, 6, C_CREAM);
-    tftFillRect(cx - 9, cy - 1, 18, 5, C_CYAN);
-    tftFillRect(cx - 7, cy + 7, 2, 6, C_MINT);
-    tftFillRect(cx,     cy + 9, 2, 6, C_MINT);
-    tftFillRect(cx + 7, cy + 7, 2, 6, C_MINT);
+    tftFillCircle(cx - 5, cy - 2, 6, C_CLOUD);
+    tftFillCircle(cx + 5, cy - 1, 5, C_CLOUD);
+    tftFillCircle(cx, cy - 6, 6, C_CLOUD2);
+    tftFillRect(cx - 9, cy - 1, 18, 5, C_CLOUD);
+    tftFillRect(cx - 7, cy + 7, 2, 6, C_RAIN);
+    tftFillRect(cx,     cy + 9, 2, 6, C_RAIN);
+    tftFillRect(cx + 7, cy + 7, 2, 6, C_RAIN);
   }
 }
 
@@ -576,7 +579,7 @@ static void renderLoveDaysChannel(const String& loveDate, const String& ip) {
 
   // 右侧天数 Bento 卡片
   tftFillRoundRect(142, 34, 150, 26, 12, C_PINK_DK);
-  tftDrawTextCenter(217, 41, "LOVE DAYS", C_PINK, C_PINK_DK, 2);
+  tftDrawTextCenter(217, 41, "LOVE DAYS", C_ROSE, C_PINK_DK, 2);
 
   char numBuf[16];
   snprintf(numBuf, sizeof(numBuf), "%d", days);
@@ -698,7 +701,7 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
   }
   if (lastSec != secBuf) {
     lastSec = secBuf;
-    tftDrawText(166, 40, secBuf, C_PINK, C_PINK_DK, 2);
+    tftDrawText(166, 40, secBuf, C_ROSE, C_PINK_DK, 2);
   }
   if (lastDate != dateBuf) {
     lastDate = dateBuf;
@@ -715,7 +718,7 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
     lastVolShown = volPct;
     char vTag[12];
     snprintf(vTag, sizeof(vTag), "VOL %3d%%", volPct);
-    tftDrawText(246, 150, vTag, C_PINK, C_CARD2, 1);
+    tftDrawText(246, 150, vTag, C_ROSE, C_CARD2, 1);
   }
   drawAudioVisualizer(playing, audioLvl);
 }
