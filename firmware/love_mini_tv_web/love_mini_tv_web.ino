@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.2.5";
+const char* FW_VER  = "v1.2.51";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -740,11 +740,15 @@ void tvLoopTick() {
         briLastAdjMs = now;
         osdPendingBar = true;
         osdPendingKind = 2;
-      } else if (now - lastChSwMs > 260) {
-        lastChSwMs = now;
-        tvChannel = (tvChannel + (steps > 0 ? 1 : 3)) % 4;
-        tvStaticReq = true;
-        tvDirty = true;
+      } else {
+        // 切频道模式：一次顺手拨动 = 稳稳只切 1 个台，450ms 内自动吞掉惯性余震脉冲！
+        encAcc = 0;
+        if (now - lastChSwMs > 450) {
+          lastChSwMs = now;
+          tvChannel = (tvChannel + (steps > 0 ? 1 : 3)) % 4;
+          tvStaticReq = true;
+          tvDirty = true;
+        }
       }
     }
   }
@@ -897,7 +901,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.2.5", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.2.51", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
