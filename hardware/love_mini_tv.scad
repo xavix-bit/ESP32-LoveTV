@@ -156,6 +156,14 @@ module tv_body() {
             translate([0, 18.0, tv_h / 2 - 2.2])
                 cylinder(d = 6.4, h = 4.2);
         }
+
+        // 10) 左侧后下方直插 Type-C 供电口 (14 x 8 mm，YD-ESP32-23 紧贴左侧内壁即可从外部直接插拔 Type-C，右手拧旋钮完全不挡手！)
+        translate([-tv_w / 2 - eps, 28.0, -tv_h / 2 + 13.0])
+            rotate([0, 90, 0])
+                hull() {
+                    translate([0, -3.5, 0]) cylinder(d = 8.0, h = wall_t + 3.0);
+                    translate([0,  3.5, 0]) cylinder(d = 8.0, h = wall_t + 3.0);
+                }
     }
 
     // 内部 PCB 精准居中定位限位筋 (103.7 x 56.5 mm PCB 落入即自动居中)
@@ -219,13 +227,9 @@ module back_cover() {
                 tv_box(22.0, 8.0, 2.2, 1.0);
         }
 
-        // 下方偏右：宽容 Type-C 供电/穿线口 (14 x 8 mm)
-        translate([22.0, -2.0, -tv_h / 2 + 11.0])
-            tv_box(14.0, 8.0, 8.0, 2.5);
-
-        // 右上方散热细槽
-        for (i = [-1, 0, 1]) {
-            translate([22.0, -2.0, 12.0 + i * 5.0])
+        // 右侧复古散热细槽 (供电口已移至机身左侧直插，后盖更整洁！)
+        for (i = [-2 : 2]) {
+            translate([22.0, -2.0, 2.0 + i * 5.2])
                 tv_box(26.0, 8.0, 2.0, 0.9);
         }
     }
