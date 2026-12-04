@@ -103,7 +103,7 @@ static void tftFillRect(int x, int y, int w, int h, uint16_t color) {
   uint16_t sw = swap16(color);
   for (int i = 0; i < w; i++) lineBuf[i] = sw;
 
-  tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+  tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
   tftSetAddr(x, y, x + w - 1, y + h - 1);
   digitalWrite(TFT_DC, HIGH);
   digitalWrite(TFT_CS, LOW);
@@ -151,7 +151,7 @@ static void tftDrawGradBar(int x, int y, int w, int h) {
     uint16_t c = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
     lineBuf[i] = swap16(c);
   }
-  tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+  tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
   tftSetAddr(x, y, x + w - 1, y + h - 1);
   digitalWrite(TFT_DC, HIGH);
   digitalWrite(TFT_CS, LOW);
@@ -304,7 +304,7 @@ static void tftDrawText(int x, int y, const char* s, uint16_t fg, uint16_t bg, i
           }
         }
       }
-      tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+      tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
       tftSetAddr(x, y, x + cw - 1, y + ch - 1);
       digitalWrite(TFT_DC, HIGH);
       digitalWrite(TFT_CS, LOW);
@@ -442,7 +442,7 @@ static int jpgOutFunc(JDEC* jd, void* bitmap, JRECT* rect) {
   int w = rect->right - rect->left + 1;
   int h = rect->bottom - rect->top + 1;
   uint16_t* src = (uint16_t*)bitmap;
-  tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+  tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
   tftSetAddr(rect->left, rect->top, rect->right, rect->bottom);
   digitalWrite(TFT_DC, HIGH);
   digitalWrite(TFT_CS, LOW);
@@ -491,9 +491,11 @@ static void showOSD(const String& label, int pct = -1, uint32_t ms = 2200) {
   osdUntilMs = millis() + ms;
   osdActive  = true;
 
+  // 统一使用 244x40 底部居中卡片 (仅 2 次整块 SPI 传输，替代 48 次圆角逐行传输，彻底杜绝花屏/卡死与旧条残留)
   if (pct >= 0) {
     if (!sameBar) {
-      tftDrawRoundCard(38, 188, 244, 40, 10, C_CARD, C_PINK);
+      tftFillRect(38, 188, 244, 40, C_PINK);
+      tftFillRect(40, 190, 240, 36, C_CARD);
     }
     char pad[12];
     snprintf(pad, sizeof(pad), "%-8s", label.c_str());
@@ -503,11 +505,9 @@ static void showOSD(const String& label, int pct = -1, uint32_t ms = 2200) {
     if (fillW > 0)    tftFillRect(barX, barY, fillW, barH, C_PINK);
     if (fillW < barW) tftFillRect(barX + fillW, barY, barW - fillW, barH, C_DIM);
   } else {
-    // 底部居中高对比胶囊 (深咖底 + 樱花粉边)，绝不遮挡顶部状态栏与时钟卡片！
-    int w = 164, h = 32;
-    int x = (TFT_W - w) / 2, y = 192;
-    tftDrawRoundCard(x, y, w, h, 12, C_ESPRESSO, C_PINK);
-    tftDrawTextCenter(TFT_W / 2, y + 9, label.c_str(), C_WHITE, C_ESPRESSO, 2);
+    tftFillRect(38, 188, 244, 40, C_PINK);
+    tftFillRect(40, 190, 240, 36, C_ESPRESSO);
+    tftDrawTextCenter(160, 201, label.c_str(), C_WHITE, C_ESPRESSO, 2);
   }
 }
 
@@ -849,7 +849,7 @@ static void drawAudioVisualizer(bool active, int audioLvl = 0) {
     }
 
     int x = baseX + i * 21;
-    tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+    tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
     tftSetAddr(x, topY, x + barW - 1, topY + totalH - 1);
     digitalWrite(TFT_DC, HIGH);
     digitalWrite(TFT_CS, LOW);

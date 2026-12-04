@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.6.1";
+const char* FW_VER  = "v1.6.11";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -1185,6 +1185,8 @@ void tvLoopTick() {
 
   if (encWaitSecond && now - encLastClickMs >= 320) {
     encWaitSecond = false;
+    osdPendingBar = false;
+    encAcc = 0;
     knobMode = (knobMode + 1) % 5;
     prefs.putInt("knobMode", knobMode);
     static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
@@ -1301,7 +1303,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.6.1", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.6.11", C_ROSE, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
