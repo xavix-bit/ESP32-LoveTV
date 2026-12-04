@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.4.6";
+const char* FW_VER  = "v1.4.61";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -1290,7 +1290,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.4.6", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.61", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
@@ -1299,6 +1299,7 @@ void setup() {
   bool connected = false;
   if (ssid.length() > 0) {
     WiFi.mode(WIFI_STA);
+    WiFi.setTxPower(WIFI_POWER_11dBm); // 降发射功率 87% (100mW->12.5mW)，不干扰桌面 2.4G 键盘/蓝牙且穿墙依然稳
     WiFi.begin(ssid.c_str(), pass.c_str());
     for (int i = 0; i < 24 && WiFi.status() != WL_CONNECTED; i++) delay(500);
     connected = (WiFi.status() == WL_CONNECTED);
@@ -1310,6 +1311,7 @@ void setup() {
     fetchWeather();
   } else {
     WiFi.mode(WIFI_AP_STA);
+    WiFi.setTxPower(WIFI_POWER_11dBm);
     WiFi.softAP("LoveTV-Setup");
   }
 
