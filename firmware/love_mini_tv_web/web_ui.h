@@ -503,8 +503,8 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
           </div>
         </div>
         <div class="row">
-          <input type="file" id="mFile" accept=".mp3,.wav" style="flex:1;font-size:12px">
-          <button class="btn" id="mUpBtn" onclick="upMusic()"><svg class="ic"><use href="#i-upload"/></svg>上传歌曲</button>
+          <input type="file" id="mFile" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" style="flex:1;font-size:12px">
+          <button class="btn" id="mUpBtn" onclick="upMusic()"><svg class="ic"><use href="#i-upload"/></svg>自动压缩并传到本地</button>
         </div>
         <div class="muted" id="mSt" style="margin-top:6px;color:var(--pri-vivid)"></div>
         <div id="mList" style="margin-top:10px"></div>
@@ -963,12 +963,30 @@ async function delFile(p){
 }
 
 async function upMusic(){
-  const f=$('mFile').files[0]; if(!f) return toast('请先选择 MP3/WAV 文件');
-  const ext=f.name.toLowerCase().endsWith('.wav')?'.wav':'.mp3';
+  const f=$('mFile').files[0]; if(!f) return toast('请先选择音频文件');
+  const title=f.name.replace(/\.(mp3|wav|flac|m4a|ogg)$/i,'');
+  $('mUpBtn').disabled=true;
+  let payload=f, ext='.mp3';
+  const isMp3=/\.mp3$/i.test(f.name);
+  if((!isMp3 || f.size>3*1024*1024) && typeof lamejs!=='undefined'){
+    try{
+      const origMB=(f.size/1048576).toFixed(1);
+      $('mSt').textContent=`正在自动压缩 ${title} (${origMB}MB)...`;
+      payload=await compressToMonoMp3(f,p=>{$('mSt').textContent=`压缩中 ${title}: ${p}%...`;});
+      $('mSt').textContent=`压缩完成 ${origMB}MB → ${(payload.size/1048576).toFixed(2)}MB，上传中...`;
+    }catch(e){ if(!isMp3){ $('mUpBtn').disabled=false; $('mSt').textContent='解码失败'; return; } }
+  }else{
+    if(/\.wav$/i.test(f.name)) ext='.wav';
+    $('mSt').textContent='上传中 '+f.name+' ...';
+  }
+  const freeBytes=Math.max(0,(Number(lastState.totalMB||9.76)-Number(lastState.usedMB||0))*1048576);
+  if(payload.size>freeBytes-128*1024){
+    $('mUpBtn').disabled=false;
+    $('mSt').textContent=`本地闪存剩余不足（剩 ${(freeBytes/1048576).toFixed(1)}MB），建议点上方「我的专属云歌单 → 传云歌」存云端！`;
+    return;
+  }
   const safe='song_'+Date.now().toString(36)+ext;
-  const title=f.name.replace(/\.(mp3|wav)$/i,'');
-  $('mUpBtn').disabled=true; $('mSt').textContent='上传中 '+f.name+' ...';
-  const fd=new FormData(); fd.append('file',f,safe);
+  const fd=new FormData(); fd.append('file',payload,safe);
   const r=await fetch(`/api/upload?dir=/music&title=${encodeURIComponent(title)}`,{method:'POST',body:fd});
   $('mUpBtn').disabled=false;
   $('mSt').textContent=r.ok?'上传成功':'上传失败';
