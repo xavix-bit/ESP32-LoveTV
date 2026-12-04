@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.3.2";
+const char* FW_VER  = "v1.3.21";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -980,7 +980,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.3.2", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.3.21", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

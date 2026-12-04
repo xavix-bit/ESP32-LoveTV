@@ -428,10 +428,11 @@ static void showOSD(const String& label, int pct = -1, uint32_t ms = 2200) {
     if (fillW > 0)    tftFillRect(barX, barY, fillW, barH, C_PINK);
     if (fillW < barW) tftFillRect(barX + fillW, barY, barW - fillW, barH, C_DIM);
   } else {
-    int w = max(76, (int)label.length() * 12 + 18);
+    // 固定 142px 胶囊宽度居中显示，连续切模式时 100% 覆盖旧文字不留残影！
+    int w = 142;
     int x = TFT_W - w - 10;
     tftFillRoundRect(x, 10, w, 24, 8, C_ROSE);
-    tftDrawText(x + 9, 15, label.c_str(), C_WHITE, C_ROSE, 2);
+    tftDrawTextCenter(x + w / 2, 15, label.c_str(), C_WHITE, C_ROSE, 2);
   }
 }
 
