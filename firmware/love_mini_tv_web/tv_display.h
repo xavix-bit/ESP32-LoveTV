@@ -503,11 +503,11 @@ static void showOSD(const String& label, int pct = -1, uint32_t ms = 2200) {
     if (fillW > 0)    tftFillRect(barX, barY, fillW, barH, C_PINK);
     if (fillW < barW) tftFillRect(barX + fillW, barY, barW - fillW, barH, C_DIM);
   } else {
-    // 固定 142px 胶囊宽度居中显示，连续切模式时 100% 覆盖旧文字不留残影！
-    int w = 142;
-    int x = TFT_W - w - 10;
-    tftFillRoundRect(x, 10, w, 24, 8, C_ROSE);
-    tftDrawTextCenter(x + w / 2, 15, label.c_str(), C_WHITE, C_ROSE, 2);
+    // 底部居中高对比胶囊 (深咖底 + 樱花粉边)，绝不遮挡顶部状态栏与时钟卡片！
+    int w = 164, h = 32;
+    int x = (TFT_W - w) / 2, y = 192;
+    tftDrawRoundCard(x, y, w, h, 12, C_ESPRESSO, C_PINK);
+    tftDrawTextCenter(TFT_W / 2, y + 9, label.c_str(), C_WHITE, C_ESPRESSO, 2);
   }
 }
 
@@ -967,7 +967,7 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
     snprintf(vTag, sizeof(vTag), "VOL %3d%%", volPct);
     tftDrawText(246, 152, vTag, C_ROSE, C_CARD2, 1);
   }
-  drawAudioVisualizer(playing, audioLvl);
+  if (!osdActive) drawAudioVisualizer(playing, audioLvl);
 }
 
 // -------------------- CH 4: 樱花咖啡馆 · 黑胶唱片 + 热拿铁氛围屏 --------------------

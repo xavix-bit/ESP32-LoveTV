@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.6.0";
+const char* FW_VER  = "v1.6.1";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -877,6 +877,9 @@ void setupWebRoutes() {
     if (server.hasArg("knob")) {
       knobMode = constrain(server.arg("knob").toInt(), 0, 4);
       prefs.putInt("knobMode", knobMode);
+      static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
+      if (tvChannel == 2 && !tvScreenOff) drawClockTopRightStatus();
+      if (!tvScreenOff) showOSD(MTXT[knobMode], -1, 1800);
     }
     if (server.hasArg("slide")) {
       slideSec = constrain(server.arg("slide").toInt(), 0, 300);
@@ -1149,21 +1152,26 @@ void tvLoopTick() {
     prefs.putInt("bri", tvBrightness);
   }
 
-  // 3) EC11 短按：顺次切换 3 大模式 (切频道 -> 调音量 -> 调亮度)；双击：相册下张图
-  if (lastEncBtn == HIGH && encDown) {
+  // 3) EC11 短按：顺次切换 5 大模式 (加 35ms 硬件消抖，杜绝按键弹跳吞事件)
+  static uint32_t encEdgeMs = 0;
+  if (lastEncBtn == HIGH && encDown && now - encEdgeMs > 35) {
+    encEdgeMs = now;
     encHeldUsedForVol = false;
-  } else if (lastEncBtn == LOW && !encDown) {
+    lastEncBtn = LOW;
+  } else if (lastEncBtn == LOW && !encDown && now - encEdgeMs > 35) {
+    encEdgeMs = now;
+    lastEncBtn = HIGH;
     if (!encHeldUsedForVol) {
       if (tvScreenOff) {
         tvScreenOff = false; applyBacklight();
-      } else if (encWaitSecond && now - encLastClickMs < 350) {
+      } else if (encWaitSecond && now - encLastClickMs < 320) {
         encWaitSecond = false;
         if (knobMode == 4) {
           // 切歌模式下双击旋钮：一键切换循环模式 (列表循环 -> 单曲循环 -> 随机 -> 单次)
-          if      (playMode == "seq")  { playMode = "one";  showOSD("LOOP: ONE",  -1, 2000); }
-          else if (playMode == "one")  { playMode = "rand"; showOSD("LOOP: RAND", -1, 2000); }
-          else if (playMode == "rand") { playMode = "once"; showOSD("LOOP: ONCE", -1, 2000); }
-          else                         { playMode = "seq";  showOSD("LOOP: SEQ",  -1, 2000); }
+          if      (playMode == "seq")  { playMode = "one";  showOSD("LOOP: ONE",  -1, 1800); }
+          else if (playMode == "one")  { playMode = "rand"; showOSD("LOOP: RAND", -1, 1800); }
+          else if (playMode == "rand") { playMode = "once"; showOSD("LOOP: ONCE", -1, 1800); }
+          else                         { playMode = "seq";  showOSD("LOOP: SEQ",  -1, 1800); }
           prefs.putString("playMode", playMode);
         } else {
           if (tvChannel == 0) { photoIdx++; tvDirty = true; lastSlideMs = now; }
@@ -1174,14 +1182,14 @@ void tvLoopTick() {
       }
     }
   }
-  lastEncBtn = encDown ? LOW : HIGH;
 
-  if (encWaitSecond && now - encLastClickMs >= 350) {
+  if (encWaitSecond && now - encLastClickMs >= 320) {
     encWaitSecond = false;
     knobMode = (knobMode + 1) % 5;
     prefs.putInt("knobMode", knobMode);
     static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
-    showOSD(MTXT[knobMode], -1, 2000);
+    if (tvChannel == 2 && !tvScreenOff) drawClockTopRightStatus();
+    showOSD(MTXT[knobMode], -1, 1800);
   }
 
   // 4) K0 黑键三合一：单击=播放/暂停，双击=下一首，长按>=900ms=息屏/亮屏
@@ -1219,15 +1227,13 @@ void tvLoopTick() {
     }
   }
 
-  // 5) OSD 自动隐藏：时钟页仅局部修复被遮挡的小卡片，彻底消除整屏黑闪！
+  // 5) OSD 自动隐藏：时钟页仅局部修复底部音响底座，彻底消除残影与黑闪！
   if (osdActive && now > osdUntilMs) {
-    bool wasBar = (osdBarPct >= 0);
     osdActive = false;
     osdBarPct = -1;
     if (tvChannel == 2 && !tvScreenOff) {
       String ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
-      if (wasBar) renderClockChannel(false, ip, isPlaying && !isPaused, volPercent, audioLevel, true);
-      else        drawClockWeatherCard();
+      renderClockChannel(false, ip, isPlaying && !isPaused, volPercent, audioLevel, true);
     } else {
       tvDirty = true;
     }
@@ -1260,7 +1266,7 @@ void tvLoopTick() {
       renderPhotoChannel(storage);
       lastSlideMs = now;
     } else if (tvChannel == 2) {
-      bool bottomBarBlocking = (osdActive && osdBarPct >= 0);
+      bool bottomBarBlocking = osdActive;
       if (now - lastClockMs > 1000) {
         renderClockChannel(false, ip, playingNow, volPercent, audioLevel);
         lastClockMs = now;
@@ -1295,7 +1301,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.6.0", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.6.1", C_ROSE, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
