@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.6.2";
+const char* FW_VER  = "v1.6.3";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -72,7 +72,7 @@ uint8_t* memUploadBuf   = nullptr;
 size_t   memUploadCap   = 0;
 size_t   memUploadLen   = 0;
 String   memUploadTitle = "";
-portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
+SemaphoreHandle_t audioMutex = nullptr;
 
 static mp3dec_t mp3d;
 static uint8_t  mp3InBuf[16384];
@@ -168,31 +168,32 @@ void setI2SRate(int rate) {
 }
 
 bool hasNewPlayReq() {
-  portENTER_CRITICAL(&audioMux);
+  if (!audioMutex) return false;
+  xSemaphoreTake(audioMutex, portMAX_DELAY);
   bool r = (playReqTrack.length() > 0 || playReqUrl.length() > 0 || memPlayReady);
-  portEXIT_CRITICAL(&audioMux);
+  xSemaphoreGive(audioMutex);
   return r;
 }
 
 void queueTrack(const String& fname) {
-  if (fname.length() == 0) return;
-  portENTER_CRITICAL(&audioMux);
+  if (fname.length() == 0 || !audioMutex) return;
+  xSemaphoreTake(audioMutex, portMAX_DELAY);
   playReqTrack = fname;
   playReqUrl   = "";
   stopReq = false;
   isPaused = false;
-  portEXIT_CRITICAL(&audioMux);
+  xSemaphoreGive(audioMutex);
 }
 
 void queueRadio(const String& url, const String& title) {
-  if (url.length() < 8) return;
-  portENTER_CRITICAL(&audioMux);
+  if (url.length() < 8 || !audioMutex) return;
+  xSemaphoreTake(audioMutex, portMAX_DELAY);
   playReqUrl   = url;
   playReqTitle = title.length() ? title : "网络电台";
   playReqTrack = "";
   stopReq = false;
   isPaused = false;
-  portEXIT_CRITICAL(&audioMux);
+  xSemaphoreGive(audioMutex);
 }
 
 void playNextTrack(int dir) {
@@ -240,7 +241,7 @@ void playMP3File(File& f) {
       size_t r = f.read(psBuf + got, min((size_t)16384, dataLen - got));
       if (r == 0) break;
       got += r;
-      taskYIELD();
+      vTaskDelay(1);
     }
     f.close();
 
@@ -559,7 +560,7 @@ void audioTask(void* param) {
     uint8_t* mBuf = nullptr;
     size_t   mLen = 0;
     String   mTitle = "";
-    portENTER_CRITICAL(&audioMux);
+    xSemaphoreTake(audioMutex, portMAX_DELAY);
     if (memPlayReady && memPlayBuf != nullptr) {
       mBuf = memPlayBuf; mLen = memPlayLen; mTitle = memPlayTitle;
       memPlayBuf = nullptr; memPlayLen = 0; memPlayReady = false;
@@ -573,7 +574,7 @@ void audioTask(void* param) {
       playReqTrack = "";
       stopReq = false; isPaused = false;
     }
-    portEXIT_CRITICAL(&audioMux);
+    xSemaphoreGive(audioMutex);
 
     if (mBuf != nullptr) {
       currentTrack = "RADIO";
@@ -803,7 +804,7 @@ void setupWebRoutes() {
         }
       } else if (up.status == UPLOAD_FILE_END) {
         if (memUploadBuf && memUploadLen > 1024) {
-          portENTER_CRITICAL(&audioMux);
+          xSemaphoreTake(audioMutex, portMAX_DELAY);
           if (memPlayBuf) free(memPlayBuf);
           memPlayBuf   = memUploadBuf;
           memPlayLen   = memUploadLen;
@@ -813,7 +814,7 @@ void setupWebRoutes() {
           playReqUrl   = "";
           stopReq      = false;
           isPaused     = false;
-          portEXIT_CRITICAL(&audioMux);
+          xSemaphoreGive(audioMutex);
           memUploadBuf = nullptr;
           memUploadLen = 0;
         } else if (memUploadBuf) {
@@ -1310,9 +1311,10 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.6.2", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.6.3", C_ROSE, C_DARK, 2);
 
-  xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
+  audioMutex = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 2, NULL, 1);
 
   String ssid = prefs.getString("ssid", "");
   String pass = prefs.getString("pass", "");
