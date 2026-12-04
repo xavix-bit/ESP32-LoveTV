@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.6.11";
+const char* FW_VER  = "v1.6.2";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -83,11 +83,13 @@ File uploadFile;
 String uploadMusicTitle = "";
 String uploadMusicFile  = "";
 
-// 延迟保存音量/亮度 (旋钮连续拧时不频繁写 Flash)
-static bool     volSavePending = false;
-static uint32_t volLastAdjMs   = 0;
-static bool     briSavePending = false;
-static uint32_t briLastAdjMs   = 0;
+// 延迟保存音量/亮度/旋钮模式 (连续拧或按时不频繁写 Flash)
+static bool     volSavePending  = false;
+static uint32_t volLastAdjMs    = 0;
+static bool     briSavePending  = false;
+static uint32_t briLastAdjMs    = 0;
+static bool     knobSavePending = false;
+static uint32_t knobLastAdjMs   = 0;
 static uint32_t lastWeatherMs  = 0;
 static bool     weatherFetchReq = false;
 
@@ -1076,7 +1078,7 @@ void tvLoopTick() {
 
   // 2) EC11 大旋钮旋转：0=切台 / 1=翻相册 / 2=音量 / 3=亮度 / 4=切歌(左右拧上下首)
   bool encDown = (digitalRead(ENC_PUSH) == LOW);
-  noInterrupts(); int d = encDelta; encDelta = 0; interrupts();
+  portENTER_CRITICAL(&encMux); int d = encDelta; encDelta = 0; portEXIT_CRITICAL(&encMux);
   if (d != 0) {
     encAcc += d;
     bool isDiscrete = (!encDown && (knobMode == 0 || knobMode == 1 || knobMode == 4));
@@ -1151,6 +1153,10 @@ void tvLoopTick() {
     briSavePending = false;
     prefs.putInt("bri", tvBrightness);
   }
+  if (knobSavePending && now - knobLastAdjMs > 1200) {
+    knobSavePending = false;
+    prefs.putInt("knobMode", knobMode);
+  }
 
   // 3) EC11 短按：顺次切换 5 大模式 (加 35ms 硬件消抖，杜绝按键弹跳吞事件)
   static uint32_t encEdgeMs = 0;
@@ -1188,7 +1194,8 @@ void tvLoopTick() {
     osdPendingBar = false;
     encAcc = 0;
     knobMode = (knobMode + 1) % 5;
-    prefs.putInt("knobMode", knobMode);
+    knobSavePending = true;
+    knobLastAdjMs = now;
     static const char* MTXT[5] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI", "MODE: SONG"};
     if (tvChannel == 2 && !tvScreenOff) drawClockTopRightStatus();
     showOSD(MTXT[knobMode], -1, 1800);
@@ -1303,7 +1310,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.6.11", C_ROSE, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.6.2", C_ROSE, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

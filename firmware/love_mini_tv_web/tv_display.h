@@ -3,6 +3,7 @@
 #include <SPI.h>
 #include <FS.h>
 #include <time.h>
+#include "soc/gpio_reg.h"
 
 extern "C" {
   #include "tjpgd.h"
@@ -127,6 +128,7 @@ static void tftFillRoundRect(int x, int y, int w, int h, int r, uint16_t color) 
     tftFillRect(x + dx, y + dy, w - 2 * dx, 1, color);
     tftFillRect(x + dx, y + h - 1 - dy, w - 2 * dx, 1, color);
   }
+  yield();
 }
 
 static void tftDrawRoundCard(int x, int y, int w, int h, int r, uint16_t fill, uint16_t border) {
@@ -135,14 +137,18 @@ static void tftDrawRoundCard(int x, int y, int w, int h, int r, uint16_t fill, u
 }
 
 static void tftFillCircle(int cx, int cy, int r, uint16_t color) {
+  if (r <= 0) return;
   for (int dy = -r; dy <= r; dy++) {
     int dx = (int)sqrtf((float)(r * r - dy * dy));
     tftFillRect(cx - dx, cy + dy, 2 * dx + 1, 1, color);
+    if ((dy & 15) == 0) yield();
   }
 }
 
 // 水平渐变装饰条 (樱花粉 -> 柔雾青)
 static void tftDrawGradBar(int x, int y, int w, int h) {
+  if (w <= 0 || h <= 0) return;
+  if (w > TFT_W) w = TFT_W;
   for (int i = 0; i < w; i++) {
     float t = (float)i / max(1, w - 1);
     uint8_t r = (uint8_t)(255 * (1.0f - t) + 184 * t);
@@ -439,8 +445,10 @@ static size_t jpgInFunc(JDEC* jd, uint8_t* buff, size_t nbyte) {
 }
 
 static int jpgOutFunc(JDEC* jd, void* bitmap, JRECT* rect) {
+  if (rect->left >= TFT_W || rect->top >= TFT_H) return 1;
   int w = rect->right - rect->left + 1;
   int h = rect->bottom - rect->top + 1;
+  if (w <= 0 || h <= 0 || rect->right >= TFT_W || rect->bottom >= TFT_H) return 1;
   uint16_t* src = (uint16_t*)bitmap;
   tftSPI.beginTransaction(SPISettings(12000000, MSBFIRST, SPI_MODE0));
   tftSetAddr(rect->left, rect->top, rect->right, rect->bottom);
@@ -449,6 +457,7 @@ static int jpgOutFunc(JDEC* jd, void* bitmap, JRECT* rect) {
   tftSPI.transferBytes((uint8_t*)src, nullptr, w * h * 2);
   digitalWrite(TFT_CS, HIGH);
   tftSPI.endTransaction();
+  yield();
   return 1;
 }
 
@@ -612,20 +621,14 @@ static void tftDrawCoffeeCup(int cx, int cy, int steamPhase = 0, uint16_t bgCol 
   tftDrawCoffeeSteam(cx, cy - 16, steamPhase, bgCol);
 }
 
-// 复古黑胶唱片 (支持轻量旋转高光动画，无闪烁)
+// 复古黑胶唱片 (轻量 3 层同心圆，减少 300+ 次多余 SPI 事务)
 static void tftDrawVinylStatic(int cx, int cy, int r) {
   tftFillCircle(cx, cy, r, C_ESPRESSO);
-  tftFillCircle(cx, cy, r - 6, C_CREAM);
-  tftFillCircle(cx, cy, r - 7, C_ESPRESSO);
-  tftFillCircle(cx, cy, r - 14, C_CREAM);
-  tftFillCircle(cx, cy, r - 15, C_ESPRESSO);
   int lr = max(8, r * 36 / 100);
   tftFillCircle(cx, cy, lr, C_PINK);
-  tftFillCircle(cx, cy, lr - 4, C_PINK_DK);
   tftFillCircle(cx, cy, max(2, r / 12), C_WHITE);
   // 右上角简易唱臂
   tftFillCircle(cx + r - 2, cy - r + 8, 5, C_LATTE);
-  tftFillCircle(cx + r - 2, cy - r + 8, 2, C_CREAM);
   tftFillRect(cx + r - 4, cy - r + 12, 3, r - 4, C_LATTE);
   tftFillRect(cx + r - 9, cy + 4, 8, 5, C_ROSE);
 }
@@ -650,20 +653,24 @@ static void tftDrawWifiBars(int x, int y, bool ok) {
   tftFillRect(x + 10, y,     3, 10, c);
 }
 
-// 旋钮中断 (标准 16 态格雷码查表)
-static volatile int encDelta = 0;
-static uint8_t encLastState = 0;
+// 旋钮中断 (100% IRAM + DRAM 安全：绝不访问 Flash .rodata，彻底杜绝写 Flash/NVS 时触发中断导致 Cache Panic 死机！)
+static portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
+static DRAM_ATTR volatile int encDelta = 0;
+static DRAM_ATTR volatile uint8_t encLastState = 0;
+static DRAM_ATTR const int8_t ENC_QEM[16] = {
+   0, -1,  1,  0,
+   1,  0,  0, -1,
+  -1,  0,  0,  1,
+   0,  1, -1,  0
+};
 
 void IRAM_ATTR onEncISR() {
-  static const int8_t QEM[16] = {
-     0, -1,  1,  0,
-     1,  0,  0, -1,
-    -1,  0,  0,  1,
-     0,  1, -1,  0
-  };
-  uint8_t s = (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
-  encDelta += QEM[(encLastState << 2) | s];
+  uint32_t in = REG_READ(GPIO_IN_REG);
+  uint8_t s = (((in >> ENC_A) & 1U) << 1) | ((in >> ENC_B) & 1U);
+  portENTER_CRITICAL_ISR(&encMux);
+  encDelta += ENC_QEM[(encLastState << 2) | s];
   encLastState = s;
+  portEXIT_CRITICAL_ISR(&encMux);
 }
 
 static void tvControlsInit() {
