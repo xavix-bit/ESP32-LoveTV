@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.3.0";
+const char* FW_VER  = "v1.3.01";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -509,7 +509,7 @@ void setupWebRoutes() {
 
   server.on("/api/play", HTTP_GET, []() {
     queueTrack(server.arg("f"));
-    tvDirty = true;
+    if (tvChannel != 2) tvDirty = true;
     server.send(200, "text/plain", "OK");
   });
 
@@ -522,7 +522,7 @@ void setupWebRoutes() {
     else if (a == "next") playNextTrack(1);
     else if (a == "prev") playNextTrack(-1);
     else if (a == "beep") { stopReq = true; beepReq = true; }
-    tvDirty = true;
+    if (tvChannel != 2) tvDirty = true;
     server.send(200, "text/plain", "OK");
   });
 
@@ -879,10 +879,18 @@ void tvLoopTick() {
     }
   }
 
-  // 5) OSD 3 秒自动隐藏 (相册页自动恢复 100% 无遮挡全屏!)
+  // 5) OSD 自动隐藏：时钟页仅局部修复被遮挡的小卡片，彻底消除整屏黑闪！
   if (osdActive && now > osdUntilMs) {
+    bool wasBar = (osdBarPct >= 0);
     osdActive = false;
-    tvDirty = true;
+    osdBarPct = -1;
+    if (tvChannel == 2 && !tvScreenOff) {
+      String ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+      if (wasBar) renderClockChannel(false, ip, isPlaying && !isPaused, volPercent, audioLevel, true);
+      else        drawClockWeatherCard();
+    } else {
+      tvDirty = true;
+    }
   }
 
   // 6) 屏幕渲染与动画刷新
@@ -946,7 +954,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.3.0", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.3.01", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

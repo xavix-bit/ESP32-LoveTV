@@ -640,7 +640,23 @@ static void drawAudioVisualizer(bool active, int audioLvl = 0) {
   }
 }
 
-static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, int volPct, int audioLvl = 0) {
+static void drawClockWeatherCard() {
+  tftDrawRoundCard(214, 10, 96, 120, 14, C_CARD, C_BORDER);
+  if (weatherCode >= 0 && weatherTemp > -90.0f) {
+    drawWeatherIcon(262, 42, weatherCode);
+    char tBuf[12];
+    snprintf(tBuf, sizeof(tBuf), "%.0fC", weatherTemp);
+    tftDrawTextCenter(262, 74, tBuf, C_GOLD, C_CARD, 2);
+    tftDrawTextCenter(262, 102, weatherLabel(weatherCode), C_CREAM, C_CARD, 1);
+    String cShort = weatherCity.substring(0, 10);
+    tftDrawTextCenter(262, 114, cShort.c_str(), C_CYAN, C_CARD, 1);
+  } else {
+    tftDrawTextCenter(262, 58, "WEATHER", C_GRAY, C_CARD, 1);
+    tftDrawTextCenter(262, 74, "WAIT...", C_CYAN, C_CARD, 1);
+  }
+}
+
+static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, int volPct, int audioLvl = 0, bool forceBottom = false) {
   static String lastHm = "", lastSec = "", lastDate = "";
   static int lastVolShown = -1;
   static int lastPlayShown = -1;
@@ -648,14 +664,14 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
   if (fullRedraw) {
     lastHm = ""; lastSec = ""; lastDate = ""; lastVolShown = -1; lastPlayShown = -1;
     tftFillScreen(C_DARK);
-    // 左上：时钟大卡片
     tftDrawRoundCard(10, 10, 196, 120, 14, C_CARD, C_BORDER);
     tftDrawGradBar(22, 12, 172, 3);
-    // 右上：天气小卡片
-    tftDrawRoundCard(214, 10, 96, 120, 14, C_CARD, C_BORDER);
-    // 底部：迷你音响频谱卡片
+    drawClockWeatherCard();
     tftDrawRoundCard(10, 138, 300, 92, 14, C_CARD2, C_BORDER);
     tftFillRoundRect(162, 36, 32, 22, 6, C_PINK_DK);
+  } else if (forceBottom) {
+    lastVolShown = -1; lastPlayShown = -1;
+    tftDrawRoundCard(10, 138, 300, 92, 14, C_CARD2, C_BORDER);
   }
 
   struct tm ti;
@@ -669,7 +685,6 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
     snprintf(dateBuf,sizeof(dateBuf),"%04d-%02d-%02d %s", ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday, WDAYS[ti.tm_wday % 7]);
   }
 
-  // 差量刷新：只有数字真的变了才重绘，彻底消除闪烁！
   if (lastHm != hmBuf) {
     lastHm = hmBuf;
     tftDrawText(22, 32, hmBuf, C_CREAM, C_CARD, 4);
@@ -683,23 +698,6 @@ static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, 
     tftDrawText(22, 96, dateBuf, C_CYAN, C_CARD, 1);
   }
 
-  // 天气卡片内容
-  if (fullRedraw) {
-    if (weatherCode >= 0 && weatherTemp > -90.0f) {
-      drawWeatherIcon(262, 42, weatherCode);
-      char tBuf[12];
-      snprintf(tBuf, sizeof(tBuf), "%.0fC", weatherTemp);
-      tftDrawTextCenter(262, 74, tBuf, C_GOLD, C_CARD, 2);
-      tftDrawTextCenter(262, 102, weatherLabel(weatherCode), C_CREAM, C_CARD, 1);
-      String cShort = weatherCity.substring(0, 10);
-      tftDrawTextCenter(262, 114, cShort.c_str(), C_CYAN, C_CARD, 1);
-    } else {
-      tftDrawTextCenter(262, 58, "WEATHER", C_GRAY, C_CARD, 1);
-      tftDrawTextCenter(262, 74, "WAIT...", C_CYAN, C_CARD, 1);
-    }
-  }
-
-  // 底部迷你音响状态栏 (差量刷新)
   int pFlag = playing ? 1 : 0;
   if (lastPlayShown != pFlag) {
     lastPlayShown = pFlag;
