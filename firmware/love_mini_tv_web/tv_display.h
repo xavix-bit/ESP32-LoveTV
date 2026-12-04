@@ -594,16 +594,37 @@ static void drawAudioVisualizer(bool active) {
     C_ROSE, C_ROSE, C_PINK, C_PINK, C_ORANGE, C_GOLD, C_GOLD,
     C_MINT, C_MINT, C_CYAN, C_CYAN, C_PINK, C_ROSE, C_ROSE
   };
-  int baseX = 24, baseY = 216, maxH = 38;
+  const int baseX = 24, topY = 174, barW = 12, totalH = 42, maxH = 38;
+  uint16_t bgSw   = swap16(C_CARD2);
+  uint16_t peakSw = swap16(C_CREAM);
+  uint16_t dimSw  = swap16(C_DIM);
+
+  // 每根频谱柱在内存中一次性拼好整块像素再 1 次 SPI 发出，彻底消除擦除导致的黑影与闪烁！
   for (int i = 0; i < 14; i++) {
     int h = active ? (6 + (esp_random() % (maxH - 6))) : 3;
     if (h >= visPeak[i]) visPeak[i] = h;
     else if (visPeak[i] > 3) visPeak[i] -= 2;
 
+    uint16_t colSw = active ? swap16(BAR_COL[i]) : dimSw;
+    int barTop  = totalH - h;
+    int peakRow = totalH - visPeak[i] - 3;
+
+    for (int row = 0; row < totalH; row++) {
+      uint16_t pix = bgSw;
+      if (row >= barTop) pix = colSw;
+      else if (active && row >= peakRow && row < peakRow + 2) pix = peakSw;
+      int base = row * barW;
+      for (int c = 0; c < barW; c++) charBuf[base + c] = pix;
+    }
+
     int x = baseX + i * 20;
-    tftFillRect(x, baseY - maxH - 3, 12, maxH + 3, C_CARD2);
-    tftFillRect(x, baseY - h, 12, h, active ? BAR_COL[i] : C_DIM);
-    if (active) tftFillRect(x, baseY - visPeak[i] - 3, 12, 2, C_CREAM);
+    tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
+    tftSetAddr(x, topY, x + barW - 1, topY + totalH - 1);
+    digitalWrite(TFT_DC, HIGH);
+    digitalWrite(TFT_CS, LOW);
+    tftSPI.transferBytes((uint8_t*)charBuf, nullptr, barW * totalH * 2);
+    digitalWrite(TFT_CS, HIGH);
+    tftSPI.endTransaction();
   }
 }
 
