@@ -417,6 +417,21 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
+      <!-- Wi-Fi 网络电台 / 在线 MP3 直链 -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>Wi-Fi 网络电台 & 在线 MP3</h3><span class="muted">不占闪存，连网无限听</span></div>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/groovesalad-128-mp3','Groove Salad 轻电音')">Groove Salad 氛围</button>
+          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/lush-128-mp3','Lush 慵懒女声')">Lush 慵懒女声</button>
+          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/illstreet-128-mp3','Illinois 复古爵士')">复古爵士电台</button>
+          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/dronezone-128-mp3','Drone Zone 助眠白噪')">深夜助眠氛围</button>
+        </div>
+        <div class="row">
+          <input type="text" id="radioUrl" style="flex:1" placeholder="粘贴任意网络电台或在线 .mp3 直链 (http/https)">
+          <button class="btn" onclick="playCustomRadio()"><svg class="ic"><use href="#i-play"/></svg>播放电台</button>
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:14px">
         <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-music"/></svg>正在播放</h3><span class="mono muted" id="mState">已停止</span></div>
         <div class="sub-box" style="margin-bottom:12px">
@@ -699,6 +714,16 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 
 async function setCh(c){ await fetch('/api/tv?ch='+c); toast('已切换到：'+CH_NAMES[c]); refresh(); }
 async function play(f){ await fetch('/api/play?f='+encodeURIComponent(f)); toast('开始播放'); setTimeout(refresh,300); }
+async function playRadio(url,name){
+  toast('正在连接电台: '+name);
+  await fetch(`/api/radio?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`);
+  setTimeout(refresh,500);
+}
+function playCustomRadio(){
+  const u=$('radioUrl').value.trim();
+  if(!u.startsWith('http')) return toast('请输入以 http:// 或 https:// 开头的电台/MP3 链接');
+  playRadio(u,'自定义网络电台');
+}
 async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
 async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }
 async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }

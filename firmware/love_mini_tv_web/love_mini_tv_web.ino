@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.3.21";
+const char* FW_VER  = "v1.4.0";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -60,6 +60,9 @@ String playMode          = "seq"; // seq | rand | one
 
 String currentTrack = "";
 String playReqTrack = "";
+String playReqUrl   = "";
+String playReqTitle = "";
+String currentRadioTitle = "";
 portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
 
 static mp3dec_t mp3d;
@@ -155,7 +158,7 @@ void setI2SRate(int rate) {
 
 bool hasNewPlayReq() {
   portENTER_CRITICAL(&audioMux);
-  bool r = (playReqTrack.length() > 0);
+  bool r = (playReqTrack.length() > 0 || playReqUrl.length() > 0);
   portEXIT_CRITICAL(&audioMux);
   return r;
 }
@@ -164,6 +167,18 @@ void queueTrack(const String& fname) {
   if (fname.length() == 0) return;
   portENTER_CRITICAL(&audioMux);
   playReqTrack = fname;
+  playReqUrl   = "";
+  stopReq = false;
+  isPaused = false;
+  portEXIT_CRITICAL(&audioMux);
+}
+
+void queueRadio(const String& url, const String& title) {
+  if (url.length() < 8) return;
+  portENTER_CRITICAL(&audioMux);
+  playReqUrl   = url;
+  playReqTitle = title.length() ? title : "网络电台";
+  playReqTrack = "";
   stopReq = false;
   isPaused = false;
   portEXIT_CRITICAL(&audioMux);
@@ -337,7 +352,101 @@ void playTestBeep() {
   i2s.write((uint8_t*)b, sizeof(b));
 }
 
-// -------------------- Core 1 独立音频任务 (支持自动连播) --------------------
+// -------------------- 播放 Wi-Fi 网络电台 / 在线 MP3 流 --------------------
+void playRadioStream(const String& url) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  mp3dec_init(&mp3d);
+
+  HTTPClient http;
+  WiFiClient plainClient;
+  WiFiClientSecure secClient;
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.setTimeout(10000);
+
+  bool ok = false;
+  if (url.startsWith("https://")) {
+    secClient.setInsecure();
+    ok = http.begin(secClient, url);
+  } else {
+    ok = http.begin(plainClient, url);
+  }
+  if (!ok) return;
+
+  http.addHeader("User-Agent", "ESP32-LoveTV/1.4");
+  int code = http.GET();
+  if (code != 200) {
+    http.end();
+    return;
+  }
+
+  WiFiClient* stream = http.getStreamPtr();
+  size_t bufFill = 0;
+  uint32_t lastDataMs = millis();
+
+  while (!stopReq && !hasNewPlayReq()) {
+    if (isPaused) {
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      vTaskDelay(pdMS_TO_TICKS(30));
+      lastDataMs = millis();
+      continue;
+    }
+
+    int avail = stream->available();
+    if (avail > 0 && bufFill < sizeof(mp3InBuf) - 512) {
+      size_t toRead = min((size_t)avail, sizeof(mp3InBuf) - bufFill);
+      size_t r = stream->readBytes(mp3InBuf + bufFill, toRead);
+      if (r > 0) { bufFill += r; lastDataMs = millis(); }
+    } else if (avail <= 0) {
+      if (!http.connected() && bufFill < 1024) break;
+      if (millis() - lastDataMs > 12000) break;
+      vTaskDelay(pdMS_TO_TICKS(8));
+      if (bufFill < 2048) continue;
+    }
+
+    if (bufFill < 1536) {
+      vTaskDelay(pdMS_TO_TICKS(5));
+      continue;
+    }
+
+    mp3dec_frame_info_t info;
+    int samples = mp3dec_decode_frame(&mp3d, mp3InBuf, bufFill, pcmBuf, &info);
+    if (info.frame_bytes > 0) {
+      bufFill -= info.frame_bytes;
+      if (bufFill > 0) memmove(mp3InBuf, mp3InBuf + info.frame_bytes, bufFill);
+    } else {
+      // 丢弃无效同步字节继续找帧头
+      bufFill = (bufFill > 256) ? (bufFill - 256) : 0;
+      if (bufFill > 0) memmove(mp3InBuf, mp3InBuf + 256, bufFill);
+      continue;
+    }
+
+    if (samples > 0) {
+      setI2SRate(info.hz);
+      float gain = (volPercent / 100.0f) * 0.72f;
+      int32_t peak = 0;
+      if (info.channels == 2) {
+        for (int i = 0; i < samples; i++) {
+          int32_t m = ((int32_t)pcmBuf[i * 2] + (int32_t)pcmBuf[i * 2 + 1]) >> 1;
+          int32_t a = abs(m); if (a > peak) peak = a;
+          monoOut[i] = (int16_t)(m * gain);
+        }
+      } else {
+        for (int i = 0; i < samples; i++) {
+          int32_t a = abs((int32_t)pcmBuf[i]); if (a > peak) peak = a;
+          monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+        }
+      }
+      int lvl = constrain((int)(peak * 115 / 32767), 0, 100);
+      audioLevel = (audioLevel * 2 + lvl * 3) / 5;
+      i2s.write((uint8_t*)monoOut, samples * sizeof(int16_t));
+    }
+  }
+
+  http.end();
+}
+
+// -------------------- Core 1 独立音频任务 (支持自动连播 + Wi-Fi 网络电台) --------------------
 void audioTask(void* param) {
   for (;;) {
     if (beepReq) {
@@ -346,14 +455,31 @@ void audioTask(void* param) {
     }
 
     String target = "";
+    String rUrl   = "";
+    String rTitle = "";
     portENTER_CRITICAL(&audioMux);
-    if (playReqTrack.length() > 0) {
+    if (playReqUrl.length() > 0) {
+      rUrl = playReqUrl; rTitle = playReqTitle;
+      playReqUrl = ""; playReqTitle = "";
+      stopReq = false; isPaused = false;
+    } else if (playReqTrack.length() > 0) {
       target = playReqTrack;
       playReqTrack = "";
-      stopReq = false;
-      isPaused = false;
+      stopReq = false; isPaused = false;
     }
     portEXIT_CRITICAL(&audioMux);
+
+    if (rUrl.length() > 0) {
+      currentTrack = "RADIO";
+      currentRadioTitle = rTitle;
+      isPlaying = true;
+      playRadioStream(rUrl);
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      if (currentSampleRate != 0) i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      isPlaying = false; isPaused = false; audioLevel = 0;
+      if (stopReq) { currentTrack = ""; currentRadioTitle = ""; }
+      continue;
+    }
 
     if (target.length() == 0) {
       vTaskDelay(pdMS_TO_TICKS(50));
@@ -365,6 +491,7 @@ void audioTask(void* param) {
     if (!f) continue;
 
     currentTrack = target;
+    currentRadioTitle = "";
     isPlaying = true;
 
     String lower = target;
@@ -382,7 +509,7 @@ void audioTask(void* param) {
     bool naturalEnd = (!stopReq && !hasNewPlayReq());
     if (stopReq) currentTrack = "";
     else if (naturalEnd && playMode != "once" && !musicFiles.empty()) {
-      playNextTrack(0); // 自动顺序/随机/单曲连播 (once 播完即停)
+      playNextTrack(0);
     } else if (naturalEnd && playMode == "once") {
       currentTrack = "";
     }
@@ -471,7 +598,7 @@ void setupWebRoutes() {
     int flashPct = (cachedTotalBytes > 0) ? (int)((cachedUsedBytes * 100ULL) / cachedTotalBytes) : 0;
     uint32_t heapTot = ESP.getHeapSize(), heapFree = ESP.getFreeHeap();
     int heapPct = (heapTot > 0) ? (int)(((heapTot - heapFree) * 100ULL) / heapTot) : 0;
-    String tTitle = currentTrack.length() ? lookupSongTitle(currentTrack) : "";
+    String tTitle = (currentTrack == "RADIO") ? currentRadioTitle : (currentTrack.length() ? lookupSongTitle(currentTrack) : "");
 
     String json = "{";
     json += "\"ver\":\"" + String(FW_VER) + "\",";
@@ -509,6 +636,15 @@ void setupWebRoutes() {
 
   server.on("/api/play", HTTP_GET, []() {
     queueTrack(server.arg("f"));
+    if (tvChannel != 2) tvDirty = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/radio", HTTP_GET, []() {
+    String u = server.arg("url"), n = server.arg("name");
+    if (u.length() < 8) { server.send(400, "text/plain", "BAD_URL"); return; }
+    prefs.putString("lastRadio", u);
+    queueRadio(u, n);
     if (tvChannel != 2) tvDirty = true;
     server.send(200, "text/plain", "OK");
   });
@@ -980,7 +1116,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.3.21", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.0", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
