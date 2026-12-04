@@ -21,12 +21,13 @@ $fn = 64;
 // ==================== 2. 实测 1:1 精准参数 (单位 mm) ====================
 pcb_w = 103.7;          // 2.4 寸一体屏蓝色 PCB 实测总宽
 pcb_h = 56.5;           // 2.4 寸一体屏蓝色 PCB 实测总高
-pcb_tol = 0.6;          // 3D 打印装配公差 (每边 +0.3mm 轻松落位)
+pcb_tol = 1.2;          // 宽容 3D 打印公差 (每边 +0.6mm，绝不卡死)
 
-wall_t = 2.6;           // 外壳壁厚 (坚固圆润)
-tv_w = 114.0;           // 电视总宽 X (内腔 108.8mm，轻松容纳 103.7mm PCB)
-tv_h = 68.0;            // 电视总高 Z (内腔 62.8mm，轻松容纳 56.5mm PCB)
-tv_d = 50.0;            // 电视总深 Y (内腔 44mm，轻松容纳屏 + 10mm 喇叭 + 66.6x29mm N16R8 横放/立放 + 软硅胶线)
+wall_t = 2.6;           // 外壳侧壁厚
+front_t = 2.4;          // 前面板厚度 (让屏幕更贴近视窗、K0 黑键露出更顺手)
+tv_w = 118.0;           // 电视总宽 X (内腔 112.8mm，比 103.7mm PCB 宽出 9.1mm!)
+tv_h = 72.0;            // 电视总高 Z (内腔 66.8mm，比 56.5mm PCB 高出 10.3mm!)
+tv_d = 50.0;            // 电视总深 Y (内腔 44.4mm，屏幕10 + 主板14 + 喇叭10.5 = 34.5mm，富余 10mm 走线!)
 corner_r = 9.0;         // 胖嘟嘟复古圆角
 
 // --- 屏幕可视窗 (相对 PCB 中心 X=0, Z=0；左边缘到白框 6.8mm + 框边 2.5mm = 9.3mm) ---
@@ -105,7 +106,7 @@ module tv_body() {
         }
 
         // 挖空内部大空间
-        translate([0, 3.0, 0])
+        translate([0, front_t, 0])
             tv_box(tv_w - 2 * wall_t, tv_d, tv_h - 2 * wall_t, max(1.0, corner_r - wall_t));
 
         // 左侧 2.4 寸 CRT 屏幕内凹视窗 (精准仅露发光区，遮住排线)
@@ -140,12 +141,12 @@ module tv_body() {
     rib_t = 1.8;
     // 上下限位筋
     for (sz = [-1, 1]) {
-        translate([-25.0, 3.0, sz * ((pcb_h + pcb_tol) / 2 + rib_t / 2) - rib_t / 2])
+        translate([-25.0, front_t, sz * ((pcb_h + pcb_tol) / 2 + rib_t / 2) - rib_t / 2])
             cube([50.0, rib_h, rib_t]);
     }
     // 左右限位筋
     for (sx = [-1, 1]) {
-        translate([sx * ((pcb_w + pcb_tol) / 2 + rib_t / 2) - rib_t / 2, 3.0, -14.0])
+        translate([sx * ((pcb_w + pcb_tol) / 2 + rib_t / 2) - rib_t / 2, front_t, -14.0])
             cube([rib_t, rib_h, 28.0]);
     }
 }
@@ -155,12 +156,12 @@ module back_cover() {
     difference() {
         union() {
             tv_chamfered(tv_w, 3.2, tv_h, corner_r, ch = 1.2);
-            // 向前伸入的止口定位边
+            // 向前伸入的止口定位边 (每边留 0.4mm 宽容间隙，FDM 打印绝不发紧)
             translate([0, -2.4, 0])
                 difference() {
-                    tv_box(tv_w - 2 * wall_t - 0.6, 2.6, tv_h - 2 * wall_t - 0.6, max(1.0, corner_r - wall_t - 0.3));
+                    tv_box(tv_w - 2 * wall_t - 0.8, 2.6, tv_h - 2 * wall_t - 0.8, max(1.0, corner_r - wall_t - 0.4));
                     translate([0, -0.5, 0])
-                        tv_box(tv_w - 2 * wall_t - 3.2, 3.8, tv_h - 2 * wall_t - 3.2, max(1.0, corner_r - wall_t - 1.6));
+                        tv_box(tv_w - 2 * wall_t - 3.4, 3.8, tv_h - 2 * wall_t - 3.4, max(1.0, corner_r - wall_t - 1.7));
                 }
 
             // 内侧左侧：28 x 28 x 10 mm 方形喇叭卡位围栏 (放进去点一点 B-7000 胶即稳固)
