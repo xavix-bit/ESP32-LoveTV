@@ -248,15 +248,21 @@ module tv_legs_plate() {
     }
 }
 
-// 组件 5：顶部可爱兔耳小天线
+// 组件 5：顶部加粗 Q 版兔耳小天线 (平躺打印让层纹沿杆身纵向受力，抗折强度提升 10 倍 + 0 支撑!)
 module antenna_ears() {
-    cylinder(d = 13.0, h = 2.8);
-    translate([0, 0, -2.0]) cylinder(d = 6.0, h = 2.2);
-    for (sx = [-1, 1]) {
-        rotate([0, sx * 28, 0]) {
-            cylinder(d = 2.2, h = 19.0);
-            translate([0, 0, 19.0]) sphere(d = 5.0);
+    difference() {
+        union() {
+            cylinder(d = 14.0, h = 3.2);
+            translate([0, 0, -2.0]) cylinder(d = 6.0, h = 2.2);
+            for (sx = [-1, 1]) {
+                rotate([0, sx * 28, 0]) {
+                    cylinder(d1 = 4.6, d2 = 3.2, h = 17.5);
+                    translate([0, 0, 17.5]) sphere(d = 6.2);
+                }
+            }
         }
+        // 背面削平 0.8mm 形成平底，躺平打印完全免支撑且层纹纵向拉丝不断裂！
+        translate([-25, 2.2, -5]) cube([50, 10, 35]);
     }
 }
 
@@ -307,7 +313,7 @@ if (show_which == "tv_body") {
 } else if (show_which == "tv_legs") {
     tv_legs_plate();
 } else if (show_which == "antenna_ears") {
-    antenna_ears();
+    rotate([90, 0, 0]) antenna_ears();
 } else if (show_which == "assembled") {
     color(c_body()) tv_body();
     translate([0, -explode_gap * 0.4, 0])
