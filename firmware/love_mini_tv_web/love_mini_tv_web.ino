@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.3.01";
+const char* FW_VER  = "v1.3.1";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -565,7 +565,7 @@ void setupWebRoutes() {
       tvScreenOff = (server.arg("off").toInt() != 0);
     }
     if (server.hasArg("knob")) {
-      knobMode = constrain(server.arg("knob").toInt(), 0, 2);
+      knobMode = constrain(server.arg("knob").toInt(), 0, 3);
       prefs.putInt("knobMode", knobMode);
     }
     if (server.hasArg("slide")) {
@@ -757,32 +757,42 @@ void tvLoopTick() {
     applyBacklight();
   }
 
-  // 2) EC11 大旋钮旋转：音量/亮度 2 脉冲=1格(丝滑)；切频道 4 脉冲+260ms 防误触！
+  // 2) EC11 大旋钮旋转：0=切台(4脉冲+450ms) / 1=翻相册(4脉冲+320ms) / 2=音量(2脉冲) / 3=亮度(2脉冲)
   bool encDown = (digitalRead(ENC_PUSH) == LOW);
   noInterrupts(); int d = encDelta; encDelta = 0; interrupts();
   if (d != 0) {
     encAcc += d;
-    bool isChMode = (!encDown && knobMode == 0);
-    int thresh = isChMode ? 4 : 2;
+    bool isDiscrete = (!encDown && (knobMode == 0 || knobMode == 1));
+    int thresh = isDiscrete ? 4 : 2;
     int steps = 0;
     while (encAcc >= thresh)  { encAcc -= thresh; steps++; }
     while (encAcc <= -thresh) { encAcc += thresh; steps--; }
     if (steps != 0) {
       if (tvScreenOff) { tvScreenOff = false; applyBacklight(); }
-      if (encDown || knobMode == 1) {
+      if (encDown || knobMode == 2) {
         if (encDown) encHeldUsedForVol = true;
         volPercent = constrain(volPercent + steps * 4, 0, 100);
         volSavePending = true;
         volLastAdjMs = now;
         osdPendingBar = true;
         osdPendingKind = 1;
-      } else if (knobMode == 2) {
+      } else if (knobMode == 3) {
         tvBrightness = constrain(tvBrightness + steps * 5, 10, 100);
         applyBacklight();
         briSavePending = true;
         briLastAdjMs = now;
         osdPendingBar = true;
         osdPendingKind = 2;
+      } else if (knobMode == 1) {
+        // 翻相册模式：一次拨动稳稳翻 1 张照片 (右=下一张，左=上一张)
+        encAcc = 0;
+        if (now - lastChSwMs > 320) {
+          lastChSwMs = now;
+          photoIdx += (steps > 0 ? 1 : -1);
+          tvChannel = 0;
+          tvDirty = true;
+          lastSlideMs = now;
+        }
       } else {
         // 切频道模式：一次顺手拨动 = 稳稳只切 1 个台，450ms 内自动吞掉惯性余震脉冲！
         encAcc = 0;
@@ -838,10 +848,11 @@ void tvLoopTick() {
 
   if (encWaitSecond && now - encLastClickMs >= 350) {
     encWaitSecond = false;
-    knobMode = (knobMode + 1) % 3;
+    knobMode = (knobMode + 1) % 4;
     prefs.putInt("knobMode", knobMode);
-    const char* mTxt = (knobMode == 0) ? "MODE: CH" : (knobMode == 1 ? "MODE: VOL" : "MODE: BRI");
-    showOSD(mTxt, -1, 2200);
+    static const char* MTXT[4] = {"MODE: CH", "MODE: PIC", "MODE: VOL", "MODE: BRI"};
+    if (knobMode == 1 && tvChannel != 0) { tvChannel = 0; tvDirty = true; }
+    showOSD(MTXT[knobMode], -1, 2000);
   }
 
   // 4) K0 黑键三合一：单击=播放/暂停，双击=下一首，长按>=900ms=息屏/亮屏
@@ -943,7 +954,7 @@ void setup() {
   volPercent   = prefs.getInt("vol", 45);
   tvBrightness = prefs.getInt("bri", 85);
   tvNightMode  = prefs.getBool("night", true);
-  knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 2);
+  knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 3);
   slideSec     = constrain(prefs.getInt("slideSec", 10), 0, 300);
   playMode     = prefs.getString("playMode", "seq");
 
@@ -954,7 +965,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.3.01", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.3.1", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

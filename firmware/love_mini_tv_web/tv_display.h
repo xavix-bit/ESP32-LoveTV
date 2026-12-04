@@ -398,7 +398,7 @@ static int  tvChannel   = 0;
 static int  photoIdx    = 0;
 static bool tvDirty     = true;
 static bool tvStaticReq = false;
-static int  knobMode    = 0; // 0=切频道(CH), 1=调音量(VOL), 2=调亮度(BRI)
+static int  knobMode    = 0; // 0=切频道(CH), 1=翻相册(PIC), 2=调音量(VOL), 3=调亮度(BRI)
 
 static uint32_t lastSlideMs = 0;
 static uint32_t lastClockMs = 0;
@@ -525,7 +525,7 @@ static void renderPhotoChannel(fs::FS* fs) {
       while (f) { if (!f.isDirectory()) count++; f = dir.openNextFile(); }
       dir.close();
       if (count > 0) {
-        int target = photoIdx % count;
+        int target = ((photoIdx % count) + count) % count;
         dir = fs->open("/photos");
         int idx = 0;
         f = dir.openNextFile();
