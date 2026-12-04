@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.4.3";
+const char* FW_VER  = "v1.4.4";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -63,6 +63,15 @@ String playReqTrack = "";
 String playReqUrl   = "";
 String playReqTitle = "";
 String currentRadioTitle = "";
+// 浏览器代拉极速播放：整首云端 MP3 直推 8MB PSRAM，0 闪存损耗、0 卡顿！
+uint8_t* memPlayBuf     = nullptr;
+size_t   memPlayLen     = 0;
+String   memPlayTitle   = "";
+bool     memPlayReady   = false;
+uint8_t* memUploadBuf   = nullptr;
+size_t   memUploadCap   = 0;
+size_t   memUploadLen   = 0;
+String   memUploadTitle = "";
 portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
 
 static mp3dec_t mp3d;
@@ -158,7 +167,7 @@ void setI2SRate(int rate) {
 
 bool hasNewPlayReq() {
   portENTER_CRITICAL(&audioMux);
-  bool r = (playReqTrack.length() > 0 || playReqUrl.length() > 0);
+  bool r = (playReqTrack.length() > 0 || playReqUrl.length() > 0 || memPlayReady);
   portEXIT_CRITICAL(&audioMux);
   return r;
 }
@@ -489,7 +498,52 @@ void playRadioStream(const String& url) {
   http.end();
 }
 
-// -------------------- Core 1 独立音频任务 (支持自动连播 + Wi-Fi 网络电台) --------------------
+// -------------------- 直接从 PSRAM 内存块零卡顿解码播放整首 MP3 --------------------
+void playMP3Buffer(const uint8_t* buf, size_t len) {
+  if (!buf || len < 128) return;
+  mp3dec_init(&mp3d);
+  size_t pos = 0;
+  if (len >= 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3') {
+    uint32_t tagSize = ((buf[6] & 0x7F) << 21) | ((buf[7] & 0x7F) << 14) |
+                       ((buf[8] & 0x7F) << 7)  |  (buf[9] & 0x7F);
+    pos = min(len, (size_t)(10 + tagSize));
+  }
+  while (pos < len && !stopReq && !hasNewPlayReq()) {
+    if (isPaused) {
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      vTaskDelay(pdMS_TO_TICKS(30));
+      continue;
+    }
+    mp3dec_frame_info_t info;
+    int avail = (int)min((size_t)8192, len - pos);
+    int samples = mp3dec_decode_frame(&mp3d, buf + pos, avail, pcmBuf, &info);
+    if (info.frame_bytes > 0) pos += info.frame_bytes;
+    else break;
+    if (samples > 0) {
+      setI2SRate(info.hz);
+      float gain = (volPercent / 100.0f) * 0.72f;
+      int32_t peak = 0;
+      if (info.channels == 2) {
+        for (int i = 0; i < samples; i++) {
+          int32_t m = ((int32_t)pcmBuf[i * 2] + (int32_t)pcmBuf[i * 2 + 1]) >> 1;
+          int32_t a = abs(m); if (a > peak) peak = a;
+          monoOut[i] = (int16_t)(m * gain);
+        }
+      } else {
+        for (int i = 0; i < samples; i++) {
+          int32_t a = abs((int32_t)pcmBuf[i]); if (a > peak) peak = a;
+          monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+        }
+      }
+      int lvl = constrain((int)(peak * 115 / 32767), 0, 100);
+      audioLevel = (audioLevel * 2 + lvl * 3) / 5;
+      i2s.write((uint8_t*)monoOut, samples * sizeof(int16_t));
+    }
+  }
+}
+
+// -------------------- Core 1 独立音频任务 (支持自动连播 + PSRAM云端直推 + 电台) --------------------
 void audioTask(void* param) {
   for (;;) {
     if (beepReq) {
@@ -500,8 +554,15 @@ void audioTask(void* param) {
     String target = "";
     String rUrl   = "";
     String rTitle = "";
+    uint8_t* mBuf = nullptr;
+    size_t   mLen = 0;
+    String   mTitle = "";
     portENTER_CRITICAL(&audioMux);
-    if (playReqUrl.length() > 0) {
+    if (memPlayReady && memPlayBuf != nullptr) {
+      mBuf = memPlayBuf; mLen = memPlayLen; mTitle = memPlayTitle;
+      memPlayBuf = nullptr; memPlayLen = 0; memPlayReady = false;
+      stopReq = false; isPaused = false;
+    } else if (playReqUrl.length() > 0) {
       rUrl = playReqUrl; rTitle = playReqTitle;
       playReqUrl = ""; playReqTitle = "";
       stopReq = false; isPaused = false;
@@ -511,6 +572,19 @@ void audioTask(void* param) {
       stopReq = false; isPaused = false;
     }
     portEXIT_CRITICAL(&audioMux);
+
+    if (mBuf != nullptr) {
+      currentTrack = "RADIO";
+      currentRadioTitle = mTitle;
+      isPlaying = true;
+      playMP3Buffer(mBuf, mLen);
+      free(mBuf);
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      if (currentSampleRate != 0) i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      isPlaying = false; isPaused = false; audioLevel = 0;
+      if (stopReq) { currentTrack = ""; currentRadioTitle = ""; }
+      continue;
+    }
 
     if (rUrl.length() > 0) {
       currentTrack = "RADIO";
@@ -697,6 +771,54 @@ void setupWebRoutes() {
     prefs.putString("musicApi", server.arg("url"));
     server.send(200, "text/plain", "OK");
   });
+
+  // 浏览器代拉云端 MP3 直推 8MB PSRAM 零卡顿播放 (不写 Flash!)
+  server.on("/api/playmem", HTTP_POST,
+    []() { server.send(200, "text/plain", "OK"); },
+    []() {
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        stopReq = true;
+        if (memUploadBuf) { free(memUploadBuf); memUploadBuf = nullptr; }
+        size_t want = (size_t)server.arg("size").toInt();
+        memUploadCap = constrain(want > 0 ? want + 4096 : (size_t)(512 * 1024), (size_t)(64 * 1024), (size_t)(6 * 1024 * 1024));
+        memUploadBuf = psramFound() ? (uint8_t*)ps_malloc(memUploadCap) : nullptr;
+        memUploadLen = 0;
+        memUploadTitle = server.arg("title");
+        if (memUploadTitle.length() == 0) memUploadTitle = "云端歌曲";
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (memUploadBuf) {
+          if (memUploadLen + up.currentSize > memUploadCap && memUploadCap < 6 * 1024 * 1024) {
+            size_t newCap = min((size_t)(6 * 1024 * 1024), max(memUploadCap + 512 * 1024, memUploadLen + up.currentSize));
+            uint8_t* nb = (uint8_t*)ps_realloc(memUploadBuf, newCap);
+            if (nb) { memUploadBuf = nb; memUploadCap = newCap; }
+          }
+          if (memUploadLen + up.currentSize <= memUploadCap) {
+            memcpy(memUploadBuf + memUploadLen, up.buf, up.currentSize);
+            memUploadLen += up.currentSize;
+          }
+        }
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (memUploadBuf && memUploadLen > 1024) {
+          portENTER_CRITICAL(&audioMux);
+          if (memPlayBuf) free(memPlayBuf);
+          memPlayBuf   = memUploadBuf;
+          memPlayLen   = memUploadLen;
+          memPlayTitle = memUploadTitle;
+          memPlayReady = true;
+          playReqTrack = "";
+          playReqUrl   = "";
+          stopReq      = false;
+          isPaused     = false;
+          portEXIT_CRITICAL(&audioMux);
+          memUploadBuf = nullptr;
+          memUploadLen = 0;
+        } else if (memUploadBuf) {
+          free(memUploadBuf); memUploadBuf = nullptr; memUploadLen = 0;
+        }
+      }
+    }
+  );
 
   server.on("/api/ctrl", HTTP_GET, []() {
     String a = server.arg("a");
@@ -1165,7 +1287,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.4.3", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.4", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 

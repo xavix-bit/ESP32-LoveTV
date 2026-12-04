@@ -417,7 +417,24 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
-      <!-- 在线搜歌 & Wi-Fi 网络电台 (支持自建 Cloudflare Worker 加速接口) -->
+      <!-- 专属云歌单独立卡片 (自动展示全部云端歌曲 + 浏览器代拉直推 PSRAM 零卡顿!) -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-cloud"/></svg>我的专属云歌单</h3>
+          <div class="row">
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="loadCloudList()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>刷新云歌单</button>
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="openCloudAdmin()">传歌后台</button>
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="musicApi" style="flex:1" placeholder="自建云端音乐 API 地址 (如 https://your-music-worker.com)">
+          <button class="btn sec" onclick="saveMusicApi()">保存接口</button>
+        </div>
+        <div class="muted" id="cloudSt" style="color:var(--pri-vivid);margin-bottom:6px"></div>
+        <div id="cloudList" style="max-height:240px;overflow-y:auto"></div>
+      </div>
+
+      <!-- 在线发现：搜免费曲库 & 全球/华语电台 -->
       <div class="card" style="margin-bottom:14px">
         <div class="card-hd">
           <h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>在线搜歌 & 网络电台</h3>
@@ -425,10 +442,6 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="seg-tab active" data-t="song" onclick="setSearchType('song',this)">搜歌曲</button>
             <button class="seg-tab" data-t="radio" onclick="setSearchType('radio',this)">搜电台</button>
           </div>
-        </div>
-        <div class="row" style="margin-bottom:8px">
-          <input type="text" id="musicApi" style="flex:1" placeholder="自建音乐 API 地址 (如 https://your-music-worker.com)">
-          <button class="btn sec" onclick="saveMusicApi()">保存接口</button>
         </div>
         <div class="row" style="margin-bottom:10px">
           <button class="btn sec" onclick="searchOnline('lofi')">Lo-Fi</button>
@@ -695,7 +708,7 @@ async function refresh(){
       if(!$('lNote').dataset.edit){ $('lNote').value=d.loveNote; $('lNote').dataset.edit='1'; }
     }
     if(d.otaUrl && !$('otaUrl').value) $('otaUrl').value=d.otaUrl;
-    if(d.musicApi && !$('musicApi').value) $('musicApi').value=d.musicApi;
+    if(d.musicApi && !$('musicApi').value){ $('musicApi').value=d.musicApi; loadCloudList(); }
 
     $('kPhotos').textContent=d.photos.length;
     $('kMusic').textContent=d.music.length;
@@ -736,17 +749,60 @@ async function playRadio(url,name){
   await fetch(`/api/radio?url=${encodeURIComponent(url)}&name=${encodeURIComponent(name)}`);
   setTimeout(refresh,500);
 }
-let searchType='song';
+let searchType='song', cloudLoaded=false;
 function setSearchType(t,el){
   searchType=t;
   document.querySelectorAll('#sTypeTabs .seg-tab').forEach(b=>b.classList.remove('active'));
   el.classList.add('active');
   if($('radioQ').value.trim()) searchOnline();
 }
+function openCloudAdmin(){
+  const api=$('musicApi').value.trim().replace(/\/+$/,'');
+  if(!api) return toast('请先填写并保存云端音乐 API 地址');
+  window.open(api+'/admin','_blank');
+}
 async function saveMusicApi(){
   const u=$('musicApi').value.trim().replace(/\/+$/,'');
   await fetch('/api/musicapi?url='+encodeURIComponent(u));
   toast('云端音乐接口已保存');
+  loadCloudList();
+}
+// 独立加载全部云端专属歌单，一进页面直接可见！
+async function loadCloudList(){
+  const api=$('musicApi').value.trim().replace(/\/+$/,'');
+  if(!api){ $('cloudList').innerHTML='<div class="muted">填好上方云端音乐 API 地址后，这里会自动列出你的全部云歌单</div>'; return; }
+  $('cloudList').innerHTML='<div class="muted">正在加载专属云歌单...</div>';
+  try{
+    const d=await (await fetch(`${api}/api/search?q=*&type=song`)).json();
+    const items=(d.items||[]).filter(x=>x.type==='cloud');
+    cloudLoaded=true;
+    $('cloudList').innerHTML=items.length?items.map(s=>`
+      <div class="item">
+        <span class="name"><svg class="ic ic-pri"><use href="#i-cloud"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')} (${s.sizeKB||0}KB)</span></span>
+        <button class="btn" style="padding:5px 12px;font-size:12px" onclick="playCloudFast('${esc(s.streamUrl)}','${esc(s.title.slice(0,22))}')">极速播</button>
+      </div>`).join(''):'<div class="muted">云歌单还是空的，点右上角「传歌后台」传几首 MP3 吧</div>';
+  }catch(e){ $('cloudList').innerHTML='<div class="muted">加载云歌单失败，请检查接口地址</div>'; }
+}
+// 极速零卡顿播放：浏览器先吃代理 1 秒拉下整首 MP3 → 局域网 1.5 秒秒推到小电视 8MB PSRAM 内存离线播！
+async function playCloudFast(url,name){
+  $('cloudSt').textContent=`浏览器极速缓冲「${name}」...`;
+  try{
+    const resp=await fetch(url);
+    if(!resp.ok) throw 0;
+    const blob=await resp.blob();
+    if(blob.size>6*1024*1024) throw 0; // 超过 6MB 自动走直连流
+    $('cloudSt').textContent=`已拉取 ${(blob.size/1048576).toFixed(2)}MB，正在推送至小电视 8MB 内存...`;
+    const fd=new FormData(); fd.append('file',blob,'cloud.mp3');
+    const r=await fetch(`/api/playmem?title=${encodeURIComponent(name)}&size=${blob.size}`,{method:'POST',body:fd});
+    if(r.ok){
+      $('cloudSt').textContent=`「${name}」已载入小电视内存，零卡顿播放中`;
+      toast('已载入内存零卡顿播放');
+      setTimeout(refresh,400);
+      return;
+    }
+  }catch(e){}
+  $('cloudSt').textContent='已切换小电视直连云端流播放...';
+  playRadio(url,name);
 }
 function playCustomRadio(){
   const u=$('radioUrl').value.trim();
@@ -769,12 +825,12 @@ async function searchOnline(preset){
       items=list.filter(s=>{
         const u=(s.url_resolved||'').toLowerCase();
         return u.startsWith('http://') && !u.endsWith('.m3u') && !u.endsWith('.m3u8') && !u.endsWith('.pls');
-      }).slice(0,12).map(s=>({title:s.name,artist:(s.bitrate||128)+'k FM',streamUrl:s.url_resolved}));
+      }).slice(0,12).map(s=>({title:s.name,artist:(s.bitrate||128)+'k FM',type:'radio',streamUrl:s.url_resolved}));
     }
     $('radioRes').innerHTML=items.length?items.map(s=>`
       <div class="item">
         <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')}</span></span>
-        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="playRadio('${esc(s.streamUrl)}','${esc(s.title.slice(0,18))}')">播放</button>
+        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="${s.type==='radio'?'playRadio':'playCloudFast'}('${esc(s.streamUrl)}','${esc(s.title.slice(0,22))}')">播放</button>
       </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到结果，换个关键词或切换「搜歌曲 / 搜电台」试试</div>';
   }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接失败，请检查云端音乐 API 地址</div>'; }
 }
