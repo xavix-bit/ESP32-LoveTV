@@ -1,0 +1,979 @@
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <FS.h>
+#include <FFat.h>
+#include <LittleFS.h>
+#include <Update.h>
+#include <HTTPClient.h>
+#include <HTTPUpdate.h>
+#include <WiFiClientSecure.h>
+#include <Preferences.h>
+#include <ESP_I2S.h>
+#include <math.h>
+#include <vector>
+
+#define MINIMP3_IMPLEMENTATION
+#define MINIMP3_ONLY_MP3
+#include "minimp3.h"
+#include "ota_config.h"
+#include "tv_display.h"
+#include "web_ui.h"
+
+// ============================================================================
+// 复古迷你彩色小电视 v1.2.0
+//   - 樱花玻璃拟态 PC + 移动端独立适配控制台 (web_ui.h)
+//   - 2.4 寸 ST7789 彩屏：OSD 自动隐藏 / CRT 换台雪花 / 实时天气 / 音乐律动条
+//   - EC11 大旋钮：切台 + 按住拧调音量 + 双击切模式；K0 单击/双击切歌/长按息屏
+//   - PWM 无级背光 + 夜间护眼 + 歌单自动连播 + 中文歌名映射 + 云端 OTA
+// 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
+// ============================================================================
+
+const int SPK_LRCLK = 15;
+const int SPK_BCLK  = 16;
+const int SPK_DIN   = 17;
+const char* FW_VER  = "v1.2.5";
+
+String pendingCloudOtaUrl = "";
+String cachedMusicJson    = "[]";
+String cachedPhotosJson   = "[]";
+size_t cachedUsedBytes    = 0;
+size_t cachedTotalBytes   = 0;
+std::vector<String> musicFiles;
+
+WebServer server(80);
+Preferences prefs;
+I2SClass i2s;
+fs::FS* storage = nullptr;
+bool usingFFat = false;
+
+// -------------------- 播放状态与静态解码缓冲 --------------------
+volatile bool isPlaying  = false;
+volatile bool isPaused   = false;
+volatile bool stopReq    = false;
+volatile bool beepReq    = false;
+volatile int  volPercent = 45;
+int currentSampleRate    = 0;
+String playMode          = "seq"; // seq | rand | one
+
+String currentTrack = "";
+String playReqTrack = "";
+portMUX_TYPE audioMux = portMUX_INITIALIZER_UNLOCKED;
+
+static mp3dec_t mp3d;
+static uint8_t  mp3InBuf[16384];
+static int16_t  pcmBuf[MINIMP3_MAX_SAMPLES_PER_FRAME];
+static int16_t  monoOut[MINIMP3_MAX_SAMPLES_PER_FRAME];
+
+File uploadFile;
+String uploadMusicTitle = "";
+String uploadMusicFile  = "";
+
+// 延迟保存音量/亮度 (旋钮连续拧时不频繁写 Flash)
+static bool     volSavePending = false;
+static uint32_t volLastAdjMs   = 0;
+static bool     briSavePending = false;
+static uint32_t briLastAdjMs   = 0;
+static uint32_t lastWeatherMs  = 0;
+static bool     weatherFetchReq = false;
+
+// -------------------- 工具函数 --------------------
+String jsonEsc(const String& s) {
+  String out;
+  out.reserve(s.length() + 8);
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else if (c == '\n' || c == '\r' || c == '\t') out += ' ';
+    else out += c;
+  }
+  return out;
+}
+
+// 中文歌名映射 (/music_titles.txt: 每行 "filename\ttitle")
+String lookupSongTitle(const String& fname) {
+  if (!storage || !storage->exists("/music_titles.txt")) return fname;
+  File f = storage->open("/music_titles.txt", "r");
+  if (!f) return fname;
+  String res = fname;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    int tab = line.indexOf('\t');
+    if (tab > 0 && line.substring(0, tab) == fname) {
+      res = line.substring(tab + 1);
+      break;
+    }
+  }
+  f.close();
+  return res;
+}
+
+void saveSongTitle(const String& fname, const String& title) {
+  if (!storage || title.length() == 0) return;
+  String cleanTitle = title;
+  cleanTitle.replace("\t", " ");
+  cleanTitle.replace("\r", "");
+  cleanTitle.replace("\n", "");
+  File f = storage->open("/music_titles.txt", "a");
+  if (f) {
+    f.println(fname + "\t" + cleanTitle);
+    f.close();
+  }
+}
+
+void setI2SRate(int rate) {
+  if (rate <= 0) rate = 44100;
+  if (currentSampleRate == rate) return;
+  if (currentSampleRate != 0) i2s.end();
+  i2s.setPins(SPK_BCLK, SPK_LRCLK, SPK_DIN);
+  i2s.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+  currentSampleRate = rate;
+}
+
+bool hasNewPlayReq() {
+  portENTER_CRITICAL(&audioMux);
+  bool r = (playReqTrack.length() > 0);
+  portEXIT_CRITICAL(&audioMux);
+  return r;
+}
+
+void queueTrack(const String& fname) {
+  if (fname.length() == 0) return;
+  portENTER_CRITICAL(&audioMux);
+  playReqTrack = fname;
+  stopReq = false;
+  isPaused = false;
+  portEXIT_CRITICAL(&audioMux);
+}
+
+void playNextTrack(int dir) {
+  if (musicFiles.empty()) return;
+  int n = (int)musicFiles.size();
+  int idx = -1;
+  for (int i = 0; i < n; i++) {
+    if (musicFiles[i] == currentTrack) { idx = i; break; }
+  }
+  int nextIdx = 0;
+  if (playMode == "rand" && n > 1) {
+    do { nextIdx = esp_random() % n; } while (nextIdx == idx);
+  } else if (playMode == "one" && idx >= 0 && dir == 0) {
+    nextIdx = idx;
+  } else {
+    int step = (dir == 0) ? 1 : dir;
+    nextIdx = (idx < 0) ? 0 : (idx + step + n) % n;
+  }
+  queueTrack(musicFiles[nextIdx]);
+}
+
+// -------------------- 播放 MP3 (8MB OPI PSRAM 整首预加载) --------------------
+void playMP3File(File& f) {
+  mp3dec_init(&mp3d);
+  size_t fileSize = f.size();
+  size_t skip = 0;
+
+  uint8_t hdr[10];
+  if (f.read(hdr, 10) == 10 && hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3') {
+    uint32_t tagSize = ((hdr[6] & 0x7F) << 21) | ((hdr[7] & 0x7F) << 14) |
+                       ((hdr[8] & 0x7F) << 7)  |  (hdr[9] & 0x7F);
+    skip = 10 + tagSize;
+  }
+  f.seek(skip);
+  size_t dataLen = (fileSize > skip) ? (fileSize - skip) : 0;
+  if (dataLen == 0) return;
+
+  uint8_t* psBuf = nullptr;
+  if (psramFound() && dataLen <= 6 * 1024 * 1024) {
+    psBuf = (uint8_t*)ps_malloc(dataLen);
+  }
+  if (psBuf != nullptr) {
+    size_t got = 0;
+    while (got < dataLen && !stopReq && !hasNewPlayReq()) {
+      size_t r = f.read(psBuf + got, min((size_t)16384, dataLen - got));
+      if (r == 0) break;
+      got += r;
+      taskYIELD();
+    }
+    f.close();
+
+    size_t pos = 0;
+    while (pos < got && !stopReq && !hasNewPlayReq()) {
+      if (isPaused) {
+        memset(monoOut, 0, 512 * sizeof(int16_t));
+        i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+        vTaskDelay(pdMS_TO_TICKS(30));
+        continue;
+      }
+      mp3dec_frame_info_t info;
+      int avail = (int)min((size_t)8192, got - pos);
+      int samples = mp3dec_decode_frame(&mp3d, psBuf + pos, avail, pcmBuf, &info);
+      if (info.frame_bytes > 0) pos += info.frame_bytes;
+      else break;
+
+      if (samples > 0) {
+        setI2SRate(info.hz);
+        float gain = (volPercent / 100.0f) * 0.72f;
+        if (info.channels == 2) {
+          for (int i = 0; i < samples; i++) {
+            int32_t m = ((int32_t)pcmBuf[i * 2] + (int32_t)pcmBuf[i * 2 + 1]) >> 1;
+            monoOut[i] = (int16_t)(m * gain);
+          }
+        } else {
+          for (int i = 0; i < samples; i++) monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+        }
+        i2s.write((uint8_t*)monoOut, samples * sizeof(int16_t));
+      }
+    }
+    free(psBuf);
+    return;
+  }
+
+  size_t bufFill = 0;
+  while (!stopReq && !hasNewPlayReq()) {
+    if (isPaused) {
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      vTaskDelay(pdMS_TO_TICKS(30));
+      continue;
+    }
+    if (bufFill < 2048 && f.available()) {
+      bufFill += f.read(mp3InBuf + bufFill, sizeof(mp3InBuf) - bufFill);
+    }
+    if (bufFill == 0) break;
+    mp3dec_frame_info_t info;
+    int samples = mp3dec_decode_frame(&mp3d, mp3InBuf, bufFill, pcmBuf, &info);
+    if (info.frame_bytes > 0) {
+      bufFill -= info.frame_bytes;
+      if (bufFill > 0) memmove(mp3InBuf, mp3InBuf + info.frame_bytes, bufFill);
+    } else {
+      if (!f.available()) break;
+      bufFill = 0; continue;
+    }
+    if (samples > 0) {
+      setI2SRate(info.hz);
+      float gain = (volPercent / 100.0f) * 0.72f;
+      if (info.channels == 2) {
+        for (int i = 0; i < samples; i++) {
+          int32_t m = ((int32_t)pcmBuf[i * 2] + (int32_t)pcmBuf[i * 2 + 1]) >> 1;
+          monoOut[i] = (int16_t)(m * gain);
+        }
+      } else {
+        for (int i = 0; i < samples; i++) monoOut[i] = (int16_t)(pcmBuf[i] * gain);
+      }
+      i2s.write((uint8_t*)monoOut, samples * sizeof(int16_t));
+    }
+  }
+}
+
+void playWAVFile(File& f) {
+  uint8_t hdr[44];
+  int sr = 16000;
+  if (f.read(hdr, 44) == 44) {
+    uint32_t rate = hdr[24] | (hdr[25] << 8) | (hdr[26] << 16) | (hdr[27] << 24);
+    if (rate >= 8000 && rate <= 48000) sr = rate;
+  }
+  setI2SRate(sr);
+  while (f.available() && !stopReq && !hasNewPlayReq()) {
+    if (isPaused) {
+      memset(monoOut, 0, 512 * sizeof(int16_t));
+      i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+      vTaskDelay(pdMS_TO_TICKS(30));
+      continue;
+    }
+    size_t n = f.read((uint8_t*)monoOut, 512 * sizeof(int16_t));
+    if (n == 0) break;
+    float gain = (volPercent / 100.0f) * 0.72f;
+    for (size_t i = 0; i < n / 2; i++) monoOut[i] = (int16_t)(monoOut[i] * gain);
+    i2s.write((uint8_t*)monoOut, n);
+  }
+}
+
+void playTestBeep() {
+  setI2SRate(44100);
+  const int sr = 44100, total = sr / 4;
+  int16_t b[256];
+  int done = 0;
+  float gain = (volPercent / 100.0f) * 8000.0f;
+  while (done < total) {
+    int n = min(256, total - done);
+    for (int i = 0; i < n; i++) {
+      int idx = done + i;
+      float env = (idx < 400) ? (idx / 400.0f) : ((idx > total - 800) ? max(0.0f, (total - idx) / 800.0f) : 1.0f);
+      b[i] = (int16_t)(sinf(2.0f * PI * 880.0f * idx / sr) * env * gain);
+    }
+    i2s.write((uint8_t*)b, n * sizeof(int16_t));
+    done += n;
+  }
+  memset(b, 0, sizeof(b));
+  i2s.write((uint8_t*)b, sizeof(b));
+}
+
+// -------------------- Core 1 独立音频任务 (支持自动连播) --------------------
+void audioTask(void* param) {
+  for (;;) {
+    if (beepReq) {
+      beepReq = false;
+      playTestBeep();
+    }
+
+    String target = "";
+    portENTER_CRITICAL(&audioMux);
+    if (playReqTrack.length() > 0) {
+      target = playReqTrack;
+      playReqTrack = "";
+      stopReq = false;
+      isPaused = false;
+    }
+    portEXIT_CRITICAL(&audioMux);
+
+    if (target.length() == 0) {
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+
+    String fullPath = "/music/" + target;
+    File f = storage->open(fullPath, "r");
+    if (!f) continue;
+
+    currentTrack = target;
+    isPlaying = true;
+
+    String lower = target;
+    lower.toLowerCase();
+    if (lower.endsWith(".mp3")) playMP3File(f);
+    else                        playWAVFile(f);
+
+    f.close();
+    memset(monoOut, 0, 512 * sizeof(int16_t));
+    if (currentSampleRate != 0) i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
+    isPlaying = false;
+    isPaused = false;
+
+    bool naturalEnd = (!stopReq && !hasNewPlayReq());
+    if (stopReq) currentTrack = "";
+    else if (naturalEnd && playMode != "once" && !musicFiles.empty()) {
+      playNextTrack(0); // 自动顺序/随机/单曲连播 (once 播完即停)
+    } else if (naturalEnd && playMode == "once") {
+      currentTrack = "";
+    }
+  }
+}
+
+// -------------------- 免费实时天气同步 (Open-Meteo，免 API Key) --------------------
+void fetchWeather() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  String lat = prefs.getString("wLat", "31.23");
+  String lon = prefs.getString("wLon", "121.47");
+  weatherCity = prefs.getString("wCity", "Shanghai");
+
+  String url = "http://api.open-meteo.com/v1/forecast?latitude=" + lat +
+               "&longitude=" + lon + "&current=temperature_2m,weather_code";
+  HTTPClient http;
+  http.setTimeout(5000);
+  if (http.begin(url)) {
+    if (http.GET() == 200) {
+      String body = http.getString();
+      int ci = body.indexOf("\"current\"");
+      if (ci > 0) {
+        int ti = body.indexOf("\"temperature_2m\":", ci);
+        int wi = body.indexOf("\"weather_code\":", ci);
+        if (ti > 0) weatherTemp = body.substring(ti + 17).toFloat();
+        if (wi > 0) weatherCode = body.substring(wi + 15).toInt();
+        tvDirty = true;
+      }
+    }
+    http.end();
+  }
+  lastWeatherMs = millis();
+}
+
+// -------------------- 存储与目录缓存 --------------------
+void initStorage() {
+  if (FFat.begin(true)) {
+    storage = &FFat; usingFFat = true;
+  } else if (LittleFS.begin(true)) {
+    storage = &LittleFS; usingFFat = false;
+  } else return;
+  if (!storage->exists("/music"))  storage->mkdir("/music");
+  if (!storage->exists("/photos")) storage->mkdir("/photos");
+}
+
+String listDirJson(const char* path, bool isMusic) {
+  if (isMusic) musicFiles.clear();
+  String out = "[";
+  File dir = storage->open(path);
+  if (dir && dir.isDirectory()) {
+    File f = dir.openNextFile();
+    bool first = true;
+    while (f) {
+      if (!f.isDirectory()) {
+        String name = String(f.name());
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        if (isMusic) musicFiles.push_back(name);
+        if (!first) out += ",";
+        first = false;
+        out += "{\"name\":\"" + jsonEsc(name) + "\",\"kb\":" + String((f.size() + 1023) / 1024);
+        if (isMusic) out += ",\"title\":\"" + jsonEsc(lookupSongTitle(name)) + "\"";
+        out += "}";
+      }
+      f = dir.openNextFile();
+    }
+  }
+  out += "]";
+  return out;
+}
+
+void refreshDirCache() {
+  if (!storage) return;
+  cachedTotalBytes = usingFFat ? FFat.totalBytes() : LittleFS.totalBytes();
+  cachedUsedBytes  = usingFFat ? FFat.usedBytes()  : LittleFS.usedBytes();
+  cachedMusicJson  = listDirJson("/music", true);
+  cachedPhotosJson = listDirJson("/photos", false);
+}
+
+// -------------------- HTTP API 路由 --------------------
+void setupWebRoutes() {
+  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", INDEX_HTML); });
+
+  server.on("/api/status", HTTP_GET, []() {
+    String ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+    int flashPct = (cachedTotalBytes > 0) ? (int)((cachedUsedBytes * 100ULL) / cachedTotalBytes) : 0;
+    uint32_t heapTot = ESP.getHeapSize(), heapFree = ESP.getFreeHeap();
+    int heapPct = (heapTot > 0) ? (int)(((heapTot - heapFree) * 100ULL) / heapTot) : 0;
+    String tTitle = currentTrack.length() ? lookupSongTitle(currentTrack) : "";
+
+    String json = "{";
+    json += "\"ver\":\"" + String(FW_VER) + "\",";
+    json += "\"fsType\":\"" + String(usingFFat ? "FFat" : "LittleFS") + "\",";
+    json += "\"totalMB\":\"" + String(cachedTotalBytes / 1048576.0f, 2) + "\",";
+    json += "\"usedMB\":\"" + String(cachedUsedBytes / 1048576.0f, 2) + "\",";
+    json += "\"flashPct\":" + String(flashPct) + ",";
+    json += "\"heapPct\":" + String(heapPct) + ",";
+    json += "\"uptimeSec\":" + String(millis() / 1000) + ",";
+    json += "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + ",";
+    json += "\"ip\":\"" + ip + "\",";
+    json += "\"playing\":" + String(isPlaying ? "true" : "false") + ",";
+    json += "\"paused\":" + String(isPaused ? "true" : "false") + ",";
+    json += "\"track\":\"" + jsonEsc(currentTrack) + "\",";
+    json += "\"trackTitle\":\"" + jsonEsc(tTitle) + "\",";
+    json += "\"vol\":" + String(volPercent) + ",";
+    json += "\"playMode\":\"" + playMode + "\",";
+    json += "\"channel\":" + String(tvChannel) + ",";
+    json += "\"knobMode\":" + String(knobMode) + ",";
+    json += "\"brightness\":" + String(tvBrightness) + ",";
+    json += "\"nightMode\":" + String(tvNightMode ? "true" : "false") + ",";
+    json += "\"screenOff\":" + String(tvScreenOff ? "true" : "false") + ",";
+    json += "\"weatherTemp\":" + String(weatherTemp, 1) + ",";
+    json += "\"weatherCode\":" + String(weatherCode) + ",";
+    json += "\"weatherCity\":\"" + jsonEsc(weatherCity) + "\",";
+    json += "\"loveDate\":\"" + jsonEsc(prefs.getString("loveDate", "2024-05-20")) + "\",";
+    json += "\"loveNote\":\"" + jsonEsc(prefs.getString("loveNote", "你是我最特别的人")) + "\",";
+    json += "\"otaUrl\":\"" + jsonEsc(prefs.getString("otaUrl", DEFAULT_OTA_URL)) + "\",";
+    json += "\"music\":" + cachedMusicJson + ",";
+    json += "\"photos\":" + cachedPhotosJson;
+    json += "}";
+    server.send(200, "application/json", json);
+  });
+
+  server.on("/api/play", HTTP_GET, []() {
+    queueTrack(server.arg("f"));
+    tvDirty = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/ctrl", HTTP_GET, []() {
+    String a = server.arg("a");
+    if (a == "toggle") {
+      if (isPlaying) isPaused = !isPaused;
+      else if (!musicFiles.empty()) queueTrack(musicFiles[0]);
+    } else if (a == "stop") stopReq = true;
+    else if (a == "next") playNextTrack(1);
+    else if (a == "prev") playNextTrack(-1);
+    else if (a == "beep") { stopReq = true; beepReq = true; }
+    tvDirty = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/vol", HTTP_GET, []() {
+    volPercent = constrain(server.arg("v").toInt(), 0, 100);
+    prefs.putInt("vol", volPercent);
+    showOSD("VOL " + String(volPercent) + "%", volPercent);
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/mode", HTTP_GET, []() {
+    String m = server.arg("m");
+    if (m == "seq" || m == "rand" || m == "one" || m == "once") {
+      playMode = m;
+      prefs.putString("playMode", playMode);
+    }
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/tv", HTTP_GET, []() {
+    if (server.hasArg("ch")) {
+      tvChannel = constrain(server.arg("ch").toInt(), 0, 3);
+      tvStaticReq = true;
+      tvDirty = true;
+    }
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/display", HTTP_GET, []() {
+    if (server.hasArg("bri")) {
+      tvBrightness = constrain(server.arg("bri").toInt(), 10, 100);
+      prefs.putInt("bri", tvBrightness);
+      showOSD("BRI " + String(tvBrightness) + "%", tvBrightness);
+    }
+    if (server.hasArg("night")) {
+      tvNightMode = (server.arg("night").toInt() != 0);
+      prefs.putBool("night", tvNightMode);
+    }
+    if (server.hasArg("off")) {
+      tvScreenOff = (server.arg("off").toInt() != 0);
+    }
+    if (server.hasArg("knob")) {
+      knobMode = constrain(server.arg("knob").toInt(), 0, 2);
+      prefs.putInt("knobMode", knobMode);
+    }
+    if (server.hasArg("reinit")) {
+      tftInit();
+      tvDirty = true;
+    }
+    applyBacklight();
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/weather", HTTP_GET, []() {
+    if (server.hasArg("city")) prefs.putString("wCity", server.arg("city"));
+    if (server.hasArg("lat"))  prefs.putString("wLat",  server.arg("lat"));
+    if (server.hasArg("lon"))  prefs.putString("wLon",  server.arg("lon"));
+    weatherFetchReq = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/del", HTTP_GET, []() {
+    String p = server.arg("p");
+    if (p.startsWith("/music/") || p.startsWith("/photos/")) {
+      if (isPlaying && p == "/music/" + currentTrack) { stopReq = true; delay(80); }
+      storage->remove(p);
+      refreshDirCache();
+      tvDirty = true;
+    }
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/file", HTTP_GET, []() {
+    String p = server.arg("p");
+    if (!storage->exists(p)) { server.send(404, "text/plain", "Not Found"); return; }
+    File f = storage->open(p, "r");
+    server.streamFile(f, p.endsWith(".jpg") ? "image/jpeg" : "application/octet-stream");
+    f.close();
+  });
+
+  server.on("/api/upload", HTTP_POST,
+    []() { server.send(200, "text/plain", "OK"); },
+    []() {
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) {
+        String dir = server.arg("dir");
+        if (dir != "/music" && dir != "/photos") dir = "/music";
+        uploadMusicFile  = (dir == "/music") ? up.filename : "";
+        uploadMusicTitle = server.arg("title");
+        uploadFile = storage->open(dir + "/" + up.filename, "w");
+      } else if (up.status == UPLOAD_FILE_WRITE) {
+        if (uploadFile) uploadFile.write(up.buf, up.currentSize);
+      } else if (up.status == UPLOAD_FILE_END) {
+        if (uploadFile) uploadFile.close();
+        if (uploadMusicFile.length() > 0 && uploadMusicTitle.length() > 0) {
+          saveSongTitle(uploadMusicFile, uploadMusicTitle);
+        }
+        refreshDirCache();
+        tvDirty = true;
+      }
+    }
+  );
+
+  server.on("/api/love", HTTP_GET, []() {
+    prefs.putString("loveDate", server.arg("d"));
+    prefs.putString("loveNote", server.arg("n"));
+    tvDirty = true;
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/wifi/scan", HTTP_GET, []() {
+    int n = WiFi.scanNetworks(false, false);
+    String out = "[", seen = "|";
+    bool first = true;
+    for (int i = 0; i < n; i++) {
+      String s = WiFi.SSID(i);
+      if (s.length() == 0 || seen.indexOf("|" + s + "|") >= 0) continue;
+      seen += s + "|";
+      if (!first) out += ",";
+      first = false;
+      out += "{\"ssid\":\"" + jsonEsc(s) + "\",\"rssi\":" + String(WiFi.RSSI(i)) +
+             ",\"lock\":" + String(WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? "false" : "true") + "}";
+    }
+    WiFi.scanDelete();
+    out += "]";
+    server.send(200, "application/json", out);
+  });
+
+  server.on("/api/wifi", HTTP_GET, []() {
+    prefs.putString("ssid", server.arg("s"));
+    prefs.putString("pass", server.arg("p"));
+    server.send(200, "text/plain", "OK");
+    delay(400);
+    ESP.restart();
+  });
+
+  server.on("/api/ota/check", HTTP_GET, []() {
+    String url = server.arg("url");
+    if (url.length() > 0) prefs.putString("otaUrl", url);
+    else url = prefs.getString("otaUrl", DEFAULT_OTA_URL);
+    if (WiFi.status() != WL_CONNECTED) {
+      server.send(200, "application/json", "{\"ok\":false,\"err\":\"请先连接家里 Wi-Fi\"}");
+      return;
+    }
+    WiFiClientSecure client; client.setInsecure();
+    HTTPClient http; http.setTimeout(8000);
+    if (!http.begin(client, url)) { server.send(200, "application/json", "{\"ok\":false,\"err\":\"地址无效\"}"); return; }
+    int code = http.GET();
+    if (code != 200) { http.end(); server.send(200, "application/json", "{\"ok\":false,\"err\":\"HTTP " + String(code) + "\"}"); return; }
+    String body = http.getString(); http.end();
+
+    auto pick = [&](const char* key) -> String {
+      String pat = String("\"") + key + "\"";
+      int k = body.indexOf(pat); if (k < 0) return "";
+      int c = body.indexOf(':', k + pat.length());
+      int q1 = body.indexOf('"', c + 1), q2 = body.indexOf('"', q1 + 1);
+      return (q1 > 0 && q2 > q1) ? body.substring(q1 + 1, q2) : "";
+    };
+    String rVer = pick("version"), bUrl = pick("url"), notes = pick("notes");
+    bool hasUpd = (rVer.length() > 0 && rVer != String(FW_VER) && bUrl.length() > 8);
+    server.send(200, "application/json",
+      "{\"ok\":true,\"current\":\"" + String(FW_VER) + "\",\"remote\":\"" + rVer +
+      "\",\"hasUpdate\":" + String(hasUpd ? "true" : "false") +
+      ",\"binUrl\":\"" + bUrl + "\",\"notes\":\"" + jsonEsc(notes) + "\"}");
+  });
+
+  server.on("/api/ota/cloud", HTTP_POST, []() {
+    String binUrl = server.arg("url");
+    if (binUrl.length() < 8) { server.send(400, "text/plain", "NO_URL"); return; }
+    pendingCloudOtaUrl = binUrl;
+    stopReq = true;
+    server.sendHeader("Connection", "close");
+    server.send(200, "text/plain", "STARTING");
+  });
+
+  server.on("/api/ota", HTTP_POST,
+    []() {
+      bool ok = !Update.hasError();
+      server.sendHeader("Connection", "close");
+      server.send(200, "text/plain", ok ? "OK" : "FAIL");
+      delay(800);
+      if (ok) ESP.restart();
+    },
+    []() {
+      HTTPUpload& up = server.upload();
+      if (up.status == UPLOAD_FILE_START) { stopReq = true; Update.begin(UPDATE_SIZE_UNKNOWN); }
+      else if (up.status == UPLOAD_FILE_WRITE) Update.write(up.buf, up.currentSize);
+      else if (up.status == UPLOAD_FILE_END) Update.end(true);
+    }
+  );
+}
+
+// -------------------- 旋钮 / K0 三合一 / OSD 自动隐藏 / 渲染循环 --------------------
+void tvLoopTick() {
+  static int encAcc = 0;
+  static bool encHeldUsedForVol = false;
+  static bool lastEncBtn = HIGH;
+  static uint32_t encLastClickMs = 0;
+  static bool encWaitSecond = false;
+
+  static bool lastK0 = HIGH;
+  static uint32_t k0DownMs = 0;
+  static bool k0LongFired = false;
+  static uint32_t k0LastClickMs = 0;
+  static bool k0WaitSecond = false;
+
+  static uint32_t lastBlkChkMs = 0;
+  static uint32_t lastVisMs    = 0;
+  static uint32_t lastChSwMs   = 0;
+  static uint32_t lastOsdDrawMs = 0;
+  static bool     osdPendingBar = false;
+  static int      osdPendingKind = 0; // 1=VOL, 2=BRI
+
+  uint32_t now = millis();
+
+  // 1) 定期应用 PWM 背光与夜间模式
+  if (now - lastBlkChkMs > 5000) {
+    lastBlkChkMs = now;
+    applyBacklight();
+  }
+
+  // 2) EC11 大旋钮旋转：音量/亮度 2 脉冲=1格(丝滑)；切频道 4 脉冲+260ms 防误触！
+  bool encDown = (digitalRead(ENC_PUSH) == LOW);
+  noInterrupts(); int d = encDelta; encDelta = 0; interrupts();
+  if (d != 0) {
+    encAcc += d;
+    bool isChMode = (!encDown && knobMode == 0);
+    int thresh = isChMode ? 4 : 2;
+    int steps = 0;
+    while (encAcc >= thresh)  { encAcc -= thresh; steps++; }
+    while (encAcc <= -thresh) { encAcc += thresh; steps--; }
+    if (steps != 0) {
+      if (tvScreenOff) { tvScreenOff = false; applyBacklight(); }
+      if (encDown || knobMode == 1) {
+        if (encDown) encHeldUsedForVol = true;
+        volPercent = constrain(volPercent + steps * 4, 0, 100);
+        volSavePending = true;
+        volLastAdjMs = now;
+        osdPendingBar = true;
+        osdPendingKind = 1;
+      } else if (knobMode == 2) {
+        tvBrightness = constrain(tvBrightness + steps * 5, 10, 100);
+        applyBacklight();
+        briSavePending = true;
+        briLastAdjMs = now;
+        osdPendingBar = true;
+        osdPendingKind = 2;
+      } else if (now - lastChSwMs > 260) {
+        lastChSwMs = now;
+        tvChannel = (tvChannel + (steps > 0 ? 1 : 3)) % 4;
+        tvStaticReq = true;
+        tvDirty = true;
+      }
+    }
+  }
+
+  // 节流刷新 OSD 进度条 (最高 ~16fps，狂拧旋钮时音量瞬时变化且彻底不堵 SPI)
+  if (osdPendingBar && now - lastOsdDrawMs >= 60) {
+    osdPendingBar = false;
+    lastOsdDrawMs = now;
+    if (osdPendingKind == 1) {
+      char vb[12]; snprintf(vb, sizeof(vb), "VOL %3d%%", volPercent);
+      showOSD(vb, volPercent);
+    } else if (osdPendingKind == 2) {
+      char bb[12]; snprintf(bb, sizeof(bb), "BRI %3d%%", tvBrightness);
+      showOSD(bb, tvBrightness);
+    }
+  }
+
+  if (volSavePending && now - volLastAdjMs > 900) {
+    volSavePending = false;
+    prefs.putInt("vol", volPercent);
+  }
+  if (briSavePending && now - briLastAdjMs > 900) {
+    briSavePending = false;
+    prefs.putInt("bri", tvBrightness);
+  }
+
+  // 3) EC11 短按：顺次切换 3 大模式 (切频道 -> 调音量 -> 调亮度)；双击：相册下张图
+  if (lastEncBtn == HIGH && encDown) {
+    encHeldUsedForVol = false;
+  } else if (lastEncBtn == LOW && !encDown) {
+    if (!encHeldUsedForVol) {
+      if (tvScreenOff) {
+        tvScreenOff = false; applyBacklight();
+      } else if (encWaitSecond && now - encLastClickMs < 350) {
+        encWaitSecond = false;
+        photoIdx++; tvChannel = 0; tvDirty = true; lastSlideMs = now;
+      } else {
+        encWaitSecond = true;
+        encLastClickMs = now;
+      }
+    }
+  }
+  lastEncBtn = encDown ? LOW : HIGH;
+
+  if (encWaitSecond && now - encLastClickMs >= 350) {
+    encWaitSecond = false;
+    knobMode = (knobMode + 1) % 3;
+    prefs.putInt("knobMode", knobMode);
+    const char* mTxt = (knobMode == 0) ? "MODE: CH" : (knobMode == 1 ? "MODE: VOL" : "MODE: BRI");
+    showOSD(mTxt, -1, 2200);
+  }
+
+  // 4) K0 黑键三合一：单击=播放/暂停，双击=下一首，长按>=900ms=息屏/亮屏
+  bool k0Down = (digitalRead(BTN_K0) == LOW);
+  if (lastK0 == HIGH && k0Down) {
+    k0DownMs = now; k0LongFired = false;
+  } else if (k0Down && !k0LongFired && now - k0DownMs >= 900) {
+    k0LongFired = true;
+    k0WaitSecond = false;
+    tvScreenOff = !tvScreenOff;
+    applyBacklight();
+    if (!tvScreenOff) showOSD("WAKE UP", -1, 1600);
+  } else if (lastK0 == LOW && !k0Down && !k0LongFired) {
+    if (tvScreenOff) {
+      tvScreenOff = false; applyBacklight();
+    } else if (k0WaitSecond && now - k0LastClickMs < 380) {
+      k0WaitSecond = false;
+      playNextTrack(1);
+      showOSD("NEXT SONG", -1, 2000);
+    } else {
+      k0WaitSecond = true;
+      k0LastClickMs = now;
+    }
+  }
+  lastK0 = k0Down ? LOW : HIGH;
+
+  if (k0WaitSecond && now - k0LastClickMs >= 380) {
+    k0WaitSecond = false;
+    if (isPlaying) {
+      isPaused = !isPaused;
+      showOSD(isPaused ? "PAUSED" : "PLAYING", -1, 1800);
+    } else if (!musicFiles.empty()) {
+      queueTrack(musicFiles[0]);
+      showOSD("PLAYING", -1, 1800);
+    }
+  }
+
+  // 5) OSD 3 秒自动隐藏 (相册页自动恢复 100% 无遮挡全屏!)
+  if (osdActive && now > osdUntilMs) {
+    osdActive = false;
+    tvDirty = true;
+  }
+
+  // 6) 屏幕渲染与动画刷新
+  if (tvScreenOff) return;
+  String ip = (WiFi.status() == WL_CONNECTED) ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+  bool playingNow = (isPlaying && !isPaused);
+
+  if (tvDirty) {
+    tvDirty = false;
+    bool showChBadge = tvStaticReq;
+    if (tvStaticReq) {
+      tvStaticReq = false;
+      tftDrawStaticTransition();
+    }
+    if      (tvChannel == 0) { renderPhotoChannel(storage); lastSlideMs = now; }
+    else if (tvChannel == 1) { renderLoveDaysChannel(prefs.getString("loveDate", "2024-05-20"), ip); }
+    else if (tvChannel == 2) { renderClockChannel(true, ip, playingNow, volPercent); lastClockMs = now; }
+    else if (tvChannel == 3) { renderFireworkFrame(true); lastAnimMs = now; }
+
+    if (showChBadge) {
+      char b[10]; snprintf(b, sizeof(b), "CH 0%d", tvChannel + 1);
+      showOSD(b, -1, 2600);
+    }
+  } else {
+    if (tvChannel == 0 && !osdActive && now - lastSlideMs > 10000) {
+      photoIdx++;
+      renderPhotoChannel(storage);
+      lastSlideMs = now;
+    } else if (tvChannel == 2) {
+      if (now - lastClockMs > 1000) {
+        renderClockChannel(false, ip, playingNow, volPercent);
+        lastClockMs = now;
+      } else if (playingNow && !osdActive && now - lastVisMs > 150) {
+        drawAudioVisualizer(true);
+        lastVisMs = now;
+      }
+    } else if (tvChannel == 3 && !osdActive && now - lastAnimMs > 140) {
+      renderFireworkFrame(false);
+      lastAnimMs = now;
+    }
+  }
+}
+
+void setup() {
+  Serial0.begin(115200);
+  delay(350);
+
+  prefs.begin("lovetv", false);
+  volPercent   = prefs.getInt("vol", 45);
+  tvBrightness = prefs.getInt("bri", 85);
+  tvNightMode  = prefs.getBool("night", true);
+  knobMode     = constrain(prefs.getInt("knobMode", 0), 0, 2);
+  playMode     = prefs.getString("playMode", "seq");
+
+  initStorage();
+  refreshDirCache();
+  setI2SRate(44100);
+
+  tftInit();
+  tvControlsInit();
+  applyBacklight();
+  tftDrawText(64, 108, "LOVE TV v1.2.5", C_PINK, C_DARK, 2);
+
+  xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
+
+  String ssid = prefs.getString("ssid", "");
+  String pass = prefs.getString("pass", "");
+  bool connected = false;
+  if (ssid.length() > 0) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    for (int i = 0; i < 24 && WiFi.status() != WL_CONNECTED; i++) delay(500);
+    connected = (WiFi.status() == WL_CONNECTED);
+  }
+
+  if (connected) {
+    MDNS.begin("lovetv");
+    configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
+    fetchWeather();
+  } else {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.softAP("LoveTV-Setup");
+  }
+
+  setupWebRoutes();
+  server.begin();
+}
+
+void loop() {
+  server.handleClient();
+  tvLoopTick();
+
+  // 每 30 分钟或手动触发时拉取实时天气
+  if (weatherFetchReq || (WiFi.status() == WL_CONNECTED && millis() - lastWeatherMs > 1800000UL)) {
+    weatherFetchReq = false;
+    fetchWeather();
+  }
+
+  if (pendingCloudOtaUrl.length() > 0) {
+    String url = pendingCloudOtaUrl;
+    pendingCloudOtaUrl = "";
+    delay(300);
+
+    // 亮屏并绘制云端 OTA 实时进度页
+    tvScreenOff = false;
+    applyBacklight();
+    tftFillScreen(C_DARK);
+    tftFillRect(16, 16, 288, 208, C_CARD);
+    tftFillRect(16, 16, 288, 5, C_PINK);
+    tftDrawText(56, 56, "CLOUD OTA UPDATE", C_PINK, C_CARD, 2);
+    tftDrawText(64, 90, "DOWNLOADING...", C_CREAM, C_CARD, 2);
+    tftFillRect(40, 134, 240, 18, C_DIM);
+
+    static int lastOtaPct = -1;
+    lastOtaPct = -1;
+    httpUpdate.onProgress([](int cur, int total) {
+      if (total <= 0) return;
+      int pct = constrain((cur * 100) / total, 0, 100);
+      if (pct != lastOtaPct && (pct % 3 == 0 || pct == 100)) {
+        lastOtaPct = pct;
+        int w = (240 * pct) / 100;
+        if (w > 0) tftFillRect(40, 134, w, 18, C_PINK);
+        char b[16];
+        snprintf(b, sizeof(b), "%3d%%  ", pct);
+        tftDrawText(132, 166, b, C_GOLD, C_CARD, 2);
+      }
+    });
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setTimeout(30); // 拉长单次读取超时至 30 秒，抗跨境波动
+    httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    t_httpUpdate_return ret = httpUpdate.update(client, url);
+    if (ret == HTTP_UPDATE_FAILED) {
+      tftDrawText(60, 166, "OTA FAILED!     ", C_RED, C_CARD, 2);
+      delay(2200);
+      tvDirty = true;
+    }
+  }
+  delay(2);
+}

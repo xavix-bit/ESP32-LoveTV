@@ -1,0 +1,943 @@
+#pragma once
+#include <Arduino.h>
+
+// ============================================================================
+// LoveTV v1.2.2 — 樱花柔雾玻璃拟态管理台 (纯矢量 SVG 线性图标 · 零 Emoji)
+// PC 端 (>=768px)：透明左侧边栏 + 悬浮胶囊顶栏 + Bento 双环仪表盘
+// 移动端 (<768px)：紧凑胶囊顶栏 + 底部磨砂导航 TabBar + 触控大按钮单列布局
+// ============================================================================
+
+const char INDEX_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>LoveTV 控制台</title>
+<style>
+:root{
+  --bg-grad:linear-gradient(135deg,#EEF2FF 0%,#FFFFFF 50%,#FDF2F8 100%);
+  --glass:rgba(255,255,255,.64);
+  --glass-hv:rgba(255,255,255,.82);
+  --glass-bd:rgba(255,255,255,.55);
+  --sub-bg:rgba(244,244,245,.62);
+  --ink:#11181C;
+  --muted:#71717A;
+  --subtle:#A1A1AA;
+  --pri:#FF7FA8;
+  --pri-vivid:#F33A7B;
+  --pri-soft:rgba(255,127,168,.13);
+  --pri-200:#FFCDDA;
+  --sec:#86C3D0;
+  --ok:#17C964;
+  --warn:#F5A524;
+  --danger:#DB3595;
+  --danger-bg:rgba(254,234,246,.72);
+  --track:rgba(0,0,0,.06);
+  --shadow:0 2px 14px rgba(17,24,28,.05),0 0 1px rgba(17,24,28,.08);
+  --shadow-pri:0 6px 20px rgba(255,127,168,.26);
+  --r-sm:8px;--r-md:12px;--r-lg:16px;--r-full:999px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+html.dark{
+  --bg-grad:linear-gradient(135deg,#0f172a 0%,#18181b 50%,#1f1224 100%);
+  --glass:rgba(24,24,27,.58);
+  --glass-hv:rgba(32,32,38,.74);
+  --glass-bd:rgba(255,255,255,.10);
+  --sub-bg:rgba(39,39,42,.55);
+  --ink:#F4F4F5;
+  --muted:#A1A1AA;
+  --subtle:#71717A;
+  --pri-soft:rgba(255,127,168,.16);
+  --danger-bg:rgba(219,53,149,.16);
+  --track:rgba(255,255,255,.08);
+  --shadow:0 4px 20px rgba(0,0,0,.32),0 0 1px rgba(255,255,255,.08);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100vh;font-family:"Quicksand","Nunito","Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg-grad);background-attachment:fixed}
+
+/* 统一矢量 SVG 图标样式 */
+.ic{width:16px;height:16px;display:inline-block;vertical-align:middle;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ic-lg{width:20px;height:20px}
+.ic-xl{width:26px;height:26px}
+.ic-pri{color:var(--pri-vivid)}
+
+/* 柔雾环境光斑 */
+.orbs{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.orb{position:absolute;border-radius:50%;filter:blur(95px);opacity:.48}
+.orb1{width:460px;height:460px;top:-110px;left:-90px;background:#FFCDDA}
+.orb2{width:380px;height:380px;top:-70px;right:-80px;background:#ADE3F2}
+.orb3{width:520px;height:520px;bottom:-160px;left:18%;background:#FBCFE8;opacity:.34}
+html.dark .orb{opacity:.18}
+
+.shell{position:relative;z-index:1;display:flex;min-height:100vh}
+
+/* PC 端透明左侧边栏 */
+.sidebar{width:248px;flex-shrink:0;padding:18px 16px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;padding:14px 10px 26px}
+.brand-bar{width:4px;height:22px;border-radius:var(--r-full);background:linear-gradient(180deg,var(--pri),var(--pri-vivid))}
+.brand-title{font-size:20px;font-weight:800;letter-spacing:-.3px}
+.brand-ver{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:var(--r-full);background:var(--pri-soft);color:var(--pri-vivid);font-weight:700}
+
+.nav-list{display:flex;flex-direction:column;gap:6px;flex:1}
+.nav-item{display:flex;align-items:center;gap:11px;height:42px;padding:0 14px;border-radius:var(--r-md);color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;transition:.18s ease;border:none;background:transparent;width:100%;text-align:left}
+.nav-item:hover{background:var(--sub-bg);color:var(--ink);transform:translateX(3px)}
+.nav-item.active{background:var(--pri-soft);color:var(--pri-vivid);transform:translateX(3px)}
+.nav-dot{margin-left:auto;width:12px;height:6px;border-radius:var(--r-full);background:var(--pri-200);transition:.18s}
+.nav-item.active .nav-dot{background:var(--pri-vivid)}
+
+.side-foot{display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.pill-btn{height:38px;border-radius:var(--r-full);border:1px solid var(--glass-bd);background:var(--glass);backdrop-filter:blur(10px);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:.18s}
+.pill-btn:hover{background:var(--glass-hv)}
+.pill-btn.danger{background:var(--danger-bg);color:var(--danger);border-color:transparent}
+
+/* 主工作区 */
+.main{flex:1;min-width:0;padding:12px 20px 32px;max-width:1080px;margin:0 auto;width:100%}
+
+/* 悬浮毛玻璃胶囊顶栏 */
+.topbar{position:sticky;top:10px;z-index:20;height:44px;border-radius:var(--r-full);background:var(--glass);backdrop-filter:blur(16px);border:1px solid var(--glass-bd);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:space-between;padding:0 16px;margin-bottom:16px}
+.top-left{display:flex;align-items:center;gap:10px}
+.top-title{font-size:15px;font-weight:700}
+.online-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-family:var(--mono);color:var(--muted);background:var(--sub-bg);padding:4px 10px;border-radius:var(--r-full)}
+.dot-ok{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.top-ch{display:flex;gap:4px}
+.ch-chip{border:none;background:transparent;color:var(--muted);font-size:12px;font-weight:600;padding:5px 11px;border-radius:var(--r-full);cursor:pointer;transition:.15s}
+.ch-chip.active{background:var(--pri);color:#fff;box-shadow:0 2px 8px rgba(255,127,168,.35)}
+
+/* 玻璃卡片 */
+.card{background:var(--glass);backdrop-filter:blur(14px);border:1px solid var(--glass-bd);border-radius:var(--r-lg);padding:18px;box-shadow:var(--shadow);transition:.2s}
+.card:hover{background:var(--glass-hv)}
+.card-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:8px}
+.card-hd h3{margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:8px}
+.sub-box{background:var(--sub-bg);border-radius:var(--r-md);padding:12px 14px}
+
+.view{display:none;animation:fadeIn .2s ease}
+.view.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* Dashboard Bento 网格 */
+.bento-top{display:grid;grid-template-columns:1fr 2fr;gap:14px;margin-bottom:14px}
+.col-stack{display:flex;flex-direction:column;gap:12px}
+.profile-card{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px}
+.avatar{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,#FF9EB8,#86C3D0);color:#fff;display:flex;align-items:center;justify-content:center;position:relative;flex-shrink:0;box-shadow:0 4px 12px rgba(255,127,168,.3)}
+.avatar::after{content:'';position:absolute;right:2px;bottom:2px;width:12px;height:12px;border-radius:50%;background:var(--ok);border:2px solid #fff}
+.wm{position:absolute;right:8px;bottom:-8px;width:72px;height:72px;color:var(--pri-vivid);opacity:.07;transform:rotate(12deg);pointer-events:none}
+.info-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:5px 0;border-bottom:1px dashed var(--track)}
+.info-row:last-child{border-bottom:none}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted);font-size:12px}
+
+/* 双环形进度仪表盘 */
+.gauge-card{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.gauge-meta{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metric-tile{background:var(--sub-bg);border-radius:var(--r-md);padding:10px 12px}
+.metric-tile .k{font-size:11px;color:var(--muted);margin-bottom:3px}
+.metric-tile .v{font-size:16px;font-weight:700;font-family:var(--mono)}
+.gauges-wrap{display:flex;gap:14px;align-items:center;justify-content:center}
+.gauge{position:relative;width:112px;height:112px;display:flex;align-items:center;justify-content:center}
+.gauge svg{width:112px;height:112px;transform:rotate(-90deg)}
+.gauge circle{fill:none;stroke-width:9;stroke-linecap:round}
+.gauge .bg{stroke:var(--track)}
+.gauge .fg1{stroke:#EA7D9B;transition:stroke-dashoffset .5s ease}
+.gauge .fg2{stroke:#86C3D0;transition:stroke-dashoffset .5s ease}
+.gauge-txt{position:absolute;text-align:center}
+.gauge-txt b{display:block;font-size:18px;font-family:var(--mono)}
+.gauge-txt span{font-size:11px;color:var(--muted)}
+
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{text-align:center;padding:16px 10px}
+.kpi b{display:block;font-size:26px;font-family:var(--mono);color:var(--pri-vivid);line-height:1.15}
+.kpi span{font-size:12px;color:var(--muted)}
+
+.quote-card{text-align:center;padding:22px 20px}
+.quote-txt{font-size:16px;font-style:italic;font-weight:600;margin:6px 0}
+.quote-sub{font-size:12px;color:var(--pri-vivid)}
+
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=password],input[type=date],select{width:100%;height:42px;padding:0 13px;border:1px solid var(--glass-bd);border-radius:var(--r-md);background:var(--sub-bg);color:var(--ink);font-size:13px;outline:none;transition:.15s}
+input:focus,select:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-soft)}
+input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
+.btn{border:none;border-radius:var(--r-full);padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer;background:linear-gradient(135deg,var(--pri),var(--pri-vivid));color:#fff;box-shadow:var(--shadow-pri);transition:.15s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{filter:brightness(1.06)}
+.btn.sec{background:var(--sub-bg);color:var(--ink);box-shadow:none;border:1px solid var(--glass-bd)}
+.btn.del{background:var(--danger-bg);color:var(--danger);box-shadow:none;padding:6px 11px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.toggle-row{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:var(--r-md);background:var(--sub-bg);margin-bottom:10px;gap:12px}
+.toggle-hd{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700}
+.sw{position:relative;width:44px;height:24px;display:inline-block;flex-shrink:0}
+.sw input{opacity:0;width:0;height:0}
+.sw i{position:absolute;inset:0;background:var(--subtle);border-radius:999px;cursor:pointer;transition:.2s}
+.sw i::before{content:'';position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}
+.sw input:checked+i{background:var(--pri-vivid)}
+.sw input:checked+i::before{transform:translateX(20px)}
+
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--r-md);background:var(--sub-bg);margin-top:8px}
+.item.playing{border:1px solid var(--pri);background:var(--pri-soft)}
+.item .name{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;display:flex;align-items:center;gap:7px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:10px;margin-top:12px}
+.pbox{position:relative;border-radius:var(--r-md);overflow:hidden;border:1px solid var(--glass-bd);background:#000;aspect-ratio:4/3}
+.pbox img{width:100%;height:100%;object-fit:cover;display:block}
+.pbox button{position:absolute;top:6px;right:6px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:none;background:rgba(0,0,0,.62);color:#fff;cursor:pointer}
+
+.canvas-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+#cardCanvas{width:100%;max-width:320px;aspect-ratio:4/3;border-radius:var(--r-md);box-shadow:0 8px 24px rgba(0,0,0,.18);border:2px solid var(--glass-bd)}
+.seg-tabs{display:inline-flex;background:var(--sub-bg);padding:4px;border-radius:var(--r-full);gap:4px;flex-wrap:wrap}
+.seg-tab{border:none;background:transparent;color:var(--muted);padding:6px 12px;border-radius:var(--r-full);font-size:12px;font-weight:600;cursor:pointer}
+.seg-tab.active{background:var(--glass-hv);color:var(--pri-vivid);box-shadow:0 2px 6px rgba(0,0,0,.08)}
+
+.combo{position:relative;flex:1;min-width:170px}
+.drop{display:none;position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--glass-hv);backdrop-filter:blur(16px);border:1px solid var(--glass-bd);border-radius:var(--r-md);box-shadow:0 12px 32px rgba(0,0,0,.15);z-index:40;max-height:210px;overflow-y:auto;padding:6px}
+.drop.open{display:block}
+.drop-item{padding:8px 10px;border-radius:8px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.drop-item:hover{background:var(--pri-soft)}
+
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(15,18,24,.45);backdrop-filter:blur(6px);z-index:99;align-items:center;justify-content:center;padding:16px}
+.modal-bg.open{display:flex}
+.modal{background:var(--glass-hv);backdrop-filter:blur(20px);border:1px solid var(--glass-bd);border-radius:20px;max-width:500px;width:100%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
+.modal ul{padding-left:18px;font-size:13px;line-height:1.85;color:var(--ink);margin:8px 0 0}
+.toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(17,24,28,.9);color:#fff;padding:9px 18px;border-radius:var(--r-full);font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:120}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.m-tabbar{display:none}
+.m-only{display:none}
+
+/* 移动端专属隔离布局 (< 768px) */
+@media (max-width:767px){
+  .sidebar{display:none}
+  .pc-only{display:none !important}
+  .m-only{display:inline-flex}
+  .main{padding:10px 12px 92px}
+  .topbar{height:46px;padding:0 12px;margin-bottom:12px}
+  .bento-top{grid-template-columns:1fr}
+  .gauge-card{flex-direction:column;align-items:stretch}
+  .kpi-grid{grid-template-columns:repeat(2,1fr);gap:10px}
+  .grid-2{grid-template-columns:1fr}
+  .m-tabbar{
+    display:flex;position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+    height:62px;z-index:50;border-radius:22px;
+    background:var(--glass-hv);backdrop-filter:blur(20px);
+    border:1px solid var(--glass-bd);box-shadow:0 8px 28px rgba(17,24,28,.14);
+    padding:4px 6px;justify-content:space-around;align-items:center
+  }
+  .m-tab{flex:1;border:none;background:transparent;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:100%;border-radius:16px;font-size:11px;font-weight:600;cursor:pointer;transition:.18s}
+  .m-tab.active{background:var(--pri-soft);color:var(--pri-vivid)}
+}
+</style>
+</head>
+<body>
+<!-- 统一 Lucide 风格矢量 SVG 图标集 (零外链、零 Emoji) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6h6v6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L6 20"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2.5"/><path d="m17 2-5 5-5-5"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h7a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h8z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-knob" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12 16 8"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.5-9.97A6.5 6.5 0 0 1 19 10.5a4.25 4.25 0 0 1-1.5 8.5Z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="8" r="2"/><line x1="10" y1="14" x2="14" y2="14"/><line x1="10" y1="18" x2="14" y2="18"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2.5"/><path d="m2 7 10 6 10-6"/></symbol>
+</svg>
+
+<div class="orbs"><div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div></div>
+
+<div class="shell">
+  <!-- PC 端独立左侧导航栏 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-bar"></div>
+      <div class="brand-title">LoveTV</div>
+      <span class="brand-ver" id="sVer">v1.2</span>
+    </div>
+    <nav class="nav-list">
+      <button class="nav-item active" data-tab="home" onclick="go('home')"><svg class="ic ic-lg"><use href="#i-home"/></svg>概览仪表盘<i class="nav-dot"></i></button>
+      <button class="nav-item" data-tab="photos" onclick="go('photos')"><svg class="ic ic-lg"><use href="#i-image"/></svg>相册与情话卡<i class="nav-dot"></i></button>
+      <button class="nav-item" data-tab="music" onclick="go('music')"><svg class="ic ic-lg"><use href="#i-music"/></svg>音乐电台<i class="nav-dot"></i></button>
+      <button class="nav-item" data-tab="display" onclick="go('display')"><svg class="ic ic-lg"><use href="#i-tv"/></svg>屏幕与天气<i class="nav-dot"></i></button>
+      <button class="nav-item" data-tab="system" onclick="go('system')"><svg class="ic ic-lg"><use href="#i-settings"/></svg>网络与云OTA<i class="nav-dot"></i></button>
+    </nav>
+    <div class="side-foot">
+      <button class="pill-btn" onclick="toggleTheme()"><svg class="ic"><use href="#i-moon"/></svg>切换深浅主题</button>
+      <button class="pill-btn danger" onclick="openGuide(true)"><svg class="ic"><use href="#i-book"/></svg>使用教程</button>
+    </div>
+  </aside>
+
+  <!-- 主内容区 -->
+  <main class="main">
+    <header class="topbar">
+      <div class="top-left">
+        <svg class="ic ic-lg ic-pri m-only"><use href="#i-tv"/></svg>
+        <span class="top-title" id="pageTitle">概览仪表盘</span>
+      </div>
+      <div class="top-ch pc-only" id="topCh">
+        <button class="ch-chip" onclick="setCh(0)">相册</button>
+        <button class="ch-chip" onclick="setCh(1)">纪念日</button>
+        <button class="ch-chip" onclick="setCh(2)">时钟天气</button>
+        <button class="ch-chip" onclick="setCh(3)">爱心</button>
+      </div>
+      <div class="row m-only" style="gap:6px">
+        <button class="btn sec" style="padding:6px 9px" onclick="toggleTheme()" aria-label="切换主题"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <button class="btn sec" style="padding:6px 9px" onclick="openGuide(true)" aria-label="教程"><svg class="ic"><use href="#i-book"/></svg></button>
+      </div>
+    </header>
+
+    <!-- 1. 概览仪表盘 -->
+    <section class="view active" id="v-home">
+      <div class="bento-top">
+        <div class="col-stack">
+          <div class="card profile-card">
+            <div class="avatar"><svg class="ic ic-xl"><use href="#i-tv"/></svg></div>
+            <div style="min-width:0">
+              <div style="font-size:16px;font-weight:800">复古迷你小电视</div>
+              <div class="muted mono" id="hVer">ESP32-S3 · v1.2.2</div>
+              <div class="muted" id="hNowPlay" style="margin-top:3px;color:var(--pri-vivid)">空闲待机中</div>
+            </div>
+            <svg class="wm"><use href="#i-heart"/></svg>
+          </div>
+          <div class="card">
+            <div class="info-row"><span class="muted">局域网地址</span><span class="mono" id="hIp">-</span></div>
+            <div class="info-row"><span class="muted">Wi-Fi 信号</span><span class="mono" id="hRssi">-</span></div>
+            <div class="info-row"><span class="muted">已运行时间</span><span class="mono" id="hUp">-</span></div>
+            <div class="info-row"><span class="muted">当前频道 / 旋钮</span><span class="mono" id="hChKnob">-</span></div>
+          </div>
+        </div>
+
+        <div class="card gauge-card">
+          <div class="gauge-meta">
+            <div class="metric-tile"><div class="k">闪存空间</div><div class="v" id="mFlash">-</div></div>
+            <div class="metric-tile"><div class="k">实时天气</div><div class="v" id="mWeather">--°C</div></div>
+            <div class="metric-tile"><div class="k">当前音量</div><div class="v" id="mVol">45%</div></div>
+            <div class="metric-tile"><div class="k">屏幕亮度</div><div class="v" id="mBri">85%</div></div>
+          </div>
+          <div class="gauges-wrap">
+            <div class="gauge">
+              <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg1" id="gFlash" cx="50" cy="50" r="40" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg>
+              <div class="gauge-txt"><b id="gFlashTxt">0%</b><span>闪存占用</span></div>
+            </div>
+            <div class="gauge">
+              <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg2" id="gRam" cx="50" cy="50" r="40" stroke-dasharray="251.3" stroke-dashoffset="251.3"/></svg>
+              <div class="gauge-txt"><b id="gRamTxt">0%</b><span>内存占用</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="card kpi"><b id="kDays">520</b><span>在一起天数</span></div>
+        <div class="card kpi"><b id="kPhotos">0</b><span>珍藏照片</span></div>
+        <div class="card kpi"><b id="kMusic">0</b><span>电台曲目</span></div>
+        <div class="card kpi"><b id="kTemp">--°</b><span id="kCity">天气未同步</span></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-remote"/></svg>快捷遥控</h3><span class="muted">一键切台与播放控制</span></div>
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <button class="btn sec" onclick="setCh(0)"><svg class="ic"><use href="#i-image"/></svg>相册</button>
+            <button class="btn sec" onclick="setCh(1)"><svg class="ic"><use href="#i-heart"/></svg>纪念日</button>
+            <button class="btn sec" onclick="setCh(2)"><svg class="ic"><use href="#i-clock"/></svg>时钟</button>
+            <button class="btn sec" onclick="setCh(3)"><svg class="ic"><use href="#i-sparkle"/></svg>爱心</button>
+          </div>
+          <div class="row">
+            <button class="btn" onclick="ctrl('toggle')"><svg class="ic"><use href="#i-play"/></svg>播放/暂停</button>
+            <button class="btn sec" onclick="ctrl('next')"><svg class="ic"><use href="#i-next"/></svg>下一首</button>
+            <button class="btn sec" onclick="toggleSleep()"><svg class="ic"><use href="#i-power"/></svg>息屏/亮屏</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card quote-card">
+        <div style="font-size:22px;color:var(--pri);opacity:.6">❝</div>
+        <div class="quote-txt" id="qNote">你是我最特别的人</div>
+        <div class="quote-sub" id="qDate">— Since 2024-05-20 —</div>
+      </div>
+    </section>
+
+    <!-- 2. 相册与情话卡片工坊 -->
+    <section class="view" id="v-photos">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-card"/></svg>拍立得 / 中文情话卡片</h3><span class="muted">支持任意中文排版</span></div>
+          <div class="canvas-wrap">
+            <canvas id="cardCanvas" width="320" height="240"></canvas>
+            <div class="seg-tabs" id="tplTabs">
+              <button class="seg-tab active" onclick="setTpl(0,this)">樱花情书</button>
+              <button class="seg-tab" onclick="setTpl(1,this)">复古拍立得</button>
+              <button class="seg-tab" onclick="setTpl(2,this)">深夜电台</button>
+              <button class="seg-tab" onclick="setTpl(3,this)">奶油手账</button>
+            </div>
+          </div>
+          <div class="col-stack" style="margin-top:12px">
+            <input type="text" id="cTitle" value="致最特别的你" placeholder="主标题（支持中文）" oninput="drawCard()">
+            <input type="text" id="cSub" value="今天也要开心哦，想你啦" placeholder="副文案 / 悄悄话" oninput="drawCard()">
+            <div class="row">
+              <input type="file" id="cBg" accept="image/*" style="flex:1;font-size:12px" onchange="loadCardImg(this)">
+              <button class="btn" id="cSendBtn" onclick="sendCard()"><svg class="ic"><use href="#i-send"/></svg>推送到小电视</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-image"/></svg>普通照片上传</h3><span class="muted">自动裁剪为 320×240</span></div>
+          <div class="sub-box">
+            <div class="row">
+              <input type="file" id="pFile" accept="image/*" multiple style="flex:1;font-size:12px">
+              <button class="btn" id="pUpBtn" onclick="upPhotos()"><svg class="ic"><use href="#i-upload"/></svg>上传照片</button>
+            </div>
+            <div class="muted" id="pSt" style="margin-top:8px;color:var(--pri-vivid)"></div>
+          </div>
+          <div class="pgrid" id="pGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 音乐电台 -->
+    <section class="view" id="v-music">
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-music"/></svg>正在播放</h3><span class="mono muted" id="mState">已停止</span></div>
+        <div class="sub-box" style="margin-bottom:12px">
+          <div style="font-size:16px;font-weight:700;margin-bottom:10px" id="mTrackName">未在播放</div>
+          <div class="row" style="margin-bottom:12px">
+            <button class="btn sec" onclick="ctrl('prev')"><svg class="ic"><use href="#i-prev"/></svg>上一首</button>
+            <button class="btn" onclick="ctrl('toggle')"><svg class="ic"><use href="#i-play"/></svg>播放 / 暂停</button>
+            <button class="btn sec" onclick="ctrl('next')"><svg class="ic"><use href="#i-next"/></svg>下一首</button>
+            <button class="btn sec" onclick="ctrl('stop')"><svg class="ic"><use href="#i-stop"/></svg>停止</button>
+            <button class="btn sec" onclick="ctrl('beep')"><svg class="ic"><use href="#i-bell"/></svg>测音</button>
+          </div>
+          <div class="row">
+            <span class="muted row" style="gap:5px"><svg class="ic"><use href="#i-vol"/></svg>音量</span>
+            <input type="range" id="volRange" min="0" max="100" value="45" oninput="volTxt.textContent=this.value+'%'" onchange="setVol(this.value)">
+            <span class="mono" id="volTxt" style="width:40px;text-align:right">45%</span>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <span class="muted row" style="gap:5px"><svg class="ic"><use href="#i-repeat"/></svg>连播</span>
+            <div class="seg-tabs" id="modeTabs">
+              <button class="seg-tab active" data-m="seq" onclick="setPlayMode('seq')">列表循环</button>
+              <button class="seg-tab" data-m="one" onclick="setPlayMode('one')">单曲循环</button>
+              <button class="seg-tab" data-m="rand" onclick="setPlayMode('rand')">随机播放</button>
+              <button class="seg-tab" data-m="once" onclick="setPlayMode('once')">单次播放</button>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <input type="file" id="mFile" accept=".mp3,.wav" style="flex:1;font-size:12px">
+          <button class="btn" id="mUpBtn" onclick="upMusic()"><svg class="ic"><use href="#i-upload"/></svg>上传歌曲</button>
+        </div>
+        <div class="muted" id="mSt" style="margin-top:6px;color:var(--pri-vivid)"></div>
+        <div id="mList" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- 4. 屏幕、纪念日与天气 -->
+    <section class="view" id="v-display">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-tv"/></svg>屏幕与旋钮设置</h3><button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="reinitScreen()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>重置屏幕</button></div>
+          <div class="sub-box" style="margin-bottom:12px">
+            <div class="row">
+              <span class="muted row" style="gap:5px"><svg class="ic"><use href="#i-sun"/></svg>背光亮度</span>
+              <input type="range" id="briRange" min="10" max="100" value="85" oninput="briTxt.textContent=this.value+'%'" onchange="saveDisplay()">
+              <span class="mono" id="briTxt" style="width:40px;text-align:right">85%</span>
+            </div>
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-moon"/></svg>夜间自动护眼</div><div class="muted">23:00–07:00 自动降至 15% 柔和亮度</div></div>
+            <label class="sw"><input type="checkbox" id="swNight" onchange="saveDisplay()"><i></i></label>
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-power"/></svg>一键息屏休眠</div><div class="muted">也可长按机身 K0 黑键 1 秒随时开关</div></div>
+            <label class="sw"><input type="checkbox" id="swOff" onchange="saveDisplay()"><i></i></label>
+          </div>
+          <div class="toggle-row">
+            <div><div class="toggle-hd"><svg class="ic ic-pri"><use href="#i-knob"/></svg>大旋钮默认模式</div><div class="muted">短按机身大旋钮也可随时在三者间循环切换</div></div>
+            <div class="seg-tabs" id="knobTabs">
+              <button class="seg-tab active" data-k="0" onclick="setKnobMode(0)">切台</button>
+              <button class="seg-tab" data-k="1" onclick="setKnobMode(1)">音量</button>
+              <button class="seg-tab" data-k="2" onclick="setKnobMode(2)">亮度</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-stack">
+          <div class="card">
+            <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-cloud"/></svg>实时天气城市</h3><span class="muted">Open-Meteo 自动同步</span></div>
+            <div class="row">
+              <select id="wCitySel" style="flex:1">
+                <option value="Shanghai|31.23|121.47">上海 Shanghai</option>
+                <option value="Beijing|39.90|116.40">北京 Beijing</option>
+                <option value="Shenzhen|22.54|114.06">深圳 Shenzhen</option>
+                <option value="Guangzhou|23.13|113.26">广州 Guangzhou</option>
+                <option value="Hangzhou|30.27|120.15">杭州 Hangzhou</option>
+                <option value="Chengdu|30.57|104.07">成都 Chengdu</option>
+                <option value="Wuhan|30.59|114.31">武汉 Wuhan</option>
+                <option value="Nanjing|32.06|118.80">南京 Nanjing</option>
+                <option value="Xian|34.34|108.94">西安 Xi'an</option>
+                <option value="Chongqing|29.56|106.55">重庆 Chongqing</option>
+                <option value="Suzhou|31.30|120.59">苏州 Suzhou</option>
+                <option value="Xiamen|24.48|118.09">厦门 Xiamen</option>
+                <option value="Tianjin|39.13|117.20">天津 Tianjin</option>
+              </select>
+              <button class="btn" onclick="saveWeather()"><svg class="ic"><use href="#i-refresh"/></svg>同步天气</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-heart"/></svg>纪念日与主页情话</h3></div>
+            <div class="col-stack">
+              <input type="date" id="lDate" value="2024-05-20">
+              <input type="text" id="lNote" placeholder="写一句主页情话...">
+              <button class="btn" onclick="saveLove()">保存纪念日设置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 网络与云端 OTA -->
+    <section class="view" id="v-system">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>家庭 2.4G Wi-Fi 配网</h3></div>
+          <div class="col-stack">
+            <div class="combo">
+              <input type="text" id="wSsid" placeholder="点击自动扫描附近 2.4G Wi-Fi" autocomplete="off" onfocus="openWifiDrop()" oninput="filterWifi()">
+              <div class="drop" id="wDrop">
+                <div style="display:flex;justify-content:space-between;padding:4px 8px;font-size:11px;color:var(--muted)">
+                  <span id="wDropTip">点击扫描附近网络</span>
+                  <a style="color:var(--pri-vivid);cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:4px" onclick="scanWifi(true)"><svg class="ic" style="width:12px;height:12px"><use href="#i-refresh"/></svg>重新扫描</a>
+                </div>
+                <div id="wList"></div>
+              </div>
+            </div>
+            <input type="password" id="wPass" placeholder="输入 Wi-Fi 密码">
+            <button class="btn" onclick="saveWifi()">保存并重启联网</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-cloud"/></svg>云端一键 OTA 升级</h3><span class="mono muted" id="oCurVer">v1.2.2</span></div>
+          <div class="col-stack">
+            <input type="text" id="otaUrl" placeholder="https://your-ota-domain.com/version.json">
+            <div class="row">
+              <button class="btn" id="chkBtn" onclick="checkCloudOta()"><svg class="ic"><use href="#i-refresh"/></svg>检查云端更新</button>
+              <button class="btn" id="goCloudBtn" style="display:none" onclick="startCloudOta()"><svg class="ic"><use href="#i-upload"/></svg>立即升级</button>
+            </div>
+            <div class="muted" id="oSt" style="color:var(--pri-vivid)"></div>
+            <hr style="border:none;border-top:1px dashed var(--track);width:100%;margin:4px 0">
+            <div class="muted">本地手动上传固件 (.bin)</div>
+            <div class="row">
+              <input type="file" id="oFile" accept=".bin" style="flex:1;font-size:12px">
+              <button class="btn sec" id="oUpBtn" onclick="upOta()"><svg class="ic"><use href="#i-upload"/></svg>本地升级</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 移动端专属独立底部磨砂导航栏 (纯 SVG 语义图标) -->
+<nav class="m-tabbar">
+  <button class="m-tab active" data-tab="home" onclick="go('home')"><svg class="ic ic-lg"><use href="#i-home"/></svg><span>概览</span></button>
+  <button class="m-tab" data-tab="photos" onclick="go('photos')"><svg class="ic ic-lg"><use href="#i-image"/></svg><span>相册</span></button>
+  <button class="m-tab" data-tab="music" onclick="go('music')"><svg class="ic ic-lg"><use href="#i-music"/></svg><span>音乐</span></button>
+  <button class="m-tab" data-tab="display" onclick="go('display')"><svg class="ic ic-lg"><use href="#i-tv"/></svg><span>屏幕</span></button>
+  <button class="m-tab" data-tab="system" onclick="go('system')"><svg class="ic ic-lg"><use href="#i-settings"/></svg><span>设置</span></button>
+</nav>
+
+<!-- 教程弹窗 -->
+<div class="modal-bg" id="guideModal" onclick="if(event.target===this)openGuide(false)">
+  <div class="modal">
+    <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-book"/></svg>复古小电视 · 快速上手</h3><button class="btn sec" style="padding:5px 8px" onclick="openGuide(false)"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <ul>
+      <li><b>大旋钮（EC11）</b>：<b>短按一下</b>顺次切换 3 种模式（<b>切频道 → 调音量 → 调亮度</b>）；直接拧即调节当前项；<b>按住拧</b>可随时快调音量。</li>
+      <li><b>独立黑键（K0）</b>：单击 播放/暂停；<b>双击</b> 切下一首歌；<b>长按 1 秒</b> 一键息屏/亮屏。</li>
+      <li><b>拍立得情话卡片</b>：在「相册与情话卡」输入任意中文，选模板一键生成高清 320×240 卡片推送到电视。</li>
+      <li><b>云端 OTA 升级</b>：连上家里 Wi-Fi 后，点「检查云端更新」即可隔空自动拉取最新固件，屏幕实时显示下载进度条。</li>
+    </ul>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const TITLES={home:'概览仪表盘',photos:'相册与情话卡',music:'音乐电台',display:'屏幕与天气',system:'网络与云OTA'};
+const CH_NAMES=['相册','纪念日','时钟天气','爱心'];
+let curTab='home', curTpl=0, cardImg=null, wifiNets=[], wifiScanned=false, cloudBinUrl='', lastState={};
+
+function toast(msg){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(window._tt); window._tt=setTimeout(()=>t.classList.remove('show'),2400);
+}
+function toggleTheme(){
+  const d=document.documentElement.classList.toggle('dark');
+  localStorage.setItem('ltv_dark',d?'1':'0');
+}
+if(localStorage.getItem('ltv_dark')==='1') document.documentElement.classList.add('dark');
+
+function openGuide(o){ $('guideModal').classList.toggle('open',o); }
+function go(tab){
+  curTab=tab;
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='v-'+tab));
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  $('pageTitle').textContent=TITLES[tab]||'LoveTV';
+  if(tab==='photos') drawCard();
+}
+
+function fmtUp(s){
+  const h=Math.floor(s/3600), m=Math.floor((s%3600)/60);
+  return h>0?`${h}h ${m}m`:`${m}m ${s%60}s`;
+}
+function setGauge(id,pct){
+  const c=251.3, p=Math.max(0,Math.min(100,pct||0));
+  $(id).style.strokeDashoffset=(c*(1-p/100)).toFixed(1);
+}
+
+async function refresh(){
+  try{
+    const d=await (await fetch('/api/status')).json();
+    lastState=d;
+    $('sVer').textContent=d.ver;
+    $('oCurVer').textContent=d.ver;
+    $('hVer').textContent=`ESP32-S3 · ${d.ver}`;
+    $('hIp').textContent=d.ip;
+    $('hRssi').textContent=(d.rssi||0)+' dBm';
+    $('hUp').textContent=fmtUp(d.uptimeSec||0);
+    const km=['切台','音量','亮度'][d.knobMode||0]||'切台';
+    $('hChKnob').textContent=`CH${(d.channel||0)+1} ${CH_NAMES[d.channel||0]} / ${km}`;
+
+    $('mFlash').textContent=`${d.usedMB}/${d.totalMB}M`;
+    $('mVol').textContent=d.vol+'%';
+    $('mBri').textContent=(d.brightness||85)+'%';
+    const hasW=(d.weatherTemp!==undefined && d.weatherTemp>-90);
+    $('mWeather').textContent=hasW?`${Math.round(d.weatherTemp)}°C`:'--°C';
+    $('kTemp').textContent=hasW?`${Math.round(d.weatherTemp)}°`:'--°';
+    $('kCity').textContent=d.weatherCity||'上海';
+
+    setGauge('gFlash',d.flashPct); $('gFlashTxt').textContent=(d.flashPct||0)+'%';
+    setGauge('gRam',d.heapPct);    $('gRamTxt').textContent=(d.heapPct||0)+'%';
+
+    if(d.loveDate){
+      const days=Math.max(1,Math.floor((Date.now()-new Date(d.loveDate).getTime())/86400000));
+      $('kDays').textContent=isNaN(days)?520:days;
+      $('qDate').textContent=`— Since ${d.loveDate} —`;
+      if(!$('lDate').dataset.edit){ $('lDate').value=d.loveDate; $('lDate').dataset.edit='1'; }
+    }
+    if(d.loveNote){
+      $('qNote').textContent=d.loveNote;
+      if(!$('lNote').dataset.edit){ $('lNote').value=d.loveNote; $('lNote').dataset.edit='1'; }
+    }
+    if(d.otaUrl && !$('otaUrl').value) $('otaUrl').value=d.otaUrl;
+
+    $('kPhotos').textContent=d.photos.length;
+    $('kMusic').textContent=d.music.length;
+
+    document.querySelectorAll('#topCh .ch-chip').forEach((b,i)=>b.classList.toggle('active',i===(d.channel||0)));
+
+    const tShow=d.trackTitle||d.track||'未在播放';
+    $('hNowPlay').textContent=d.playing?(d.paused?'已暂停: '+tShow:'正在播放: '+tShow):'空闲待机中';
+    $('mState').textContent=d.playing?(d.paused?'已暂停':'正在播放'):'已停止';
+    $('mTrackName').textContent=d.playing?tShow:'点击下方歌曲开始播放';
+    if(document.activeElement!==$('volRange')){ $('volRange').value=d.vol; $('volTxt').textContent=d.vol+'%'; }
+    document.querySelectorAll('#modeTabs .seg-tab').forEach(b=>b.classList.toggle('active',b.dataset.m===(d.playMode||'seq')));
+
+    if(document.activeElement!==$('briRange')){ $('briRange').value=d.brightness||85; $('briTxt').textContent=(d.brightness||85)+'%'; }
+    $('swNight').checked=!!d.nightMode;
+    $('swOff').checked=!!d.screenOff;
+    document.querySelectorAll('#knobTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.k)===(d.knobMode||0)));
+
+    $('mList').innerHTML=d.music.length?d.music.map(m=>`
+      <div class="item ${d.playing&&d.track===m.name?'playing':''}">
+        <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(m.title||m.name)} <span class="muted">(${m.kb}KB)</span></span>
+        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="play('${m.name}')">播放</button>
+        <button class="btn del" onclick="delFile('/music/${m.name}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-trash"/></svg></button>
+      </div>`).join(''):'<div class="muted" style="padding:12px 0">还没有上传歌曲，快传一首你们喜欢的 MP3 吧</div>';
+
+    $('pGrid').innerHTML=d.photos.length?d.photos.map(p=>`
+      <div class="pbox"><img src="/file?p=/photos/${p.name}" loading="lazy"><button onclick="delFile('/photos/${p.name}')" aria-label="删除"><svg class="ic" style="width:13px;height:13px"><use href="#i-close"/></svg></button></div>`).join(''):'<div class="muted">还没有上传照片</div>';
+  }catch(e){}
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+async function setCh(c){ await fetch('/api/tv?ch='+c); toast('已切换到：'+CH_NAMES[c]); refresh(); }
+async function play(f){ await fetch('/api/play?f='+encodeURIComponent(f)); toast('开始播放'); setTimeout(refresh,300); }
+async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
+async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }
+async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }
+async function toggleSleep(){
+  const next=lastState.screenOff?0:1;
+  await fetch(`/api/display?off=${next}`);
+  toast(next?'已息屏休眠':'已点亮屏幕');
+  refresh();
+}
+async function saveDisplay(){
+  const bri=$('briRange').value, n=$('swNight').checked?1:0, off=$('swOff').checked?1:0;
+  await fetch(`/api/display?bri=${bri}&night=${n}&off=${off}`);
+  toast('屏幕设置已生效');
+}
+async function setKnobMode(k){
+  await fetch(`/api/display?knob=${k}`);
+  toast('旋钮模式已切换'); refresh();
+}
+async function reinitScreen(){
+  await fetch('/api/display?reinit=1');
+  toast('已重新初始化屏幕');
+}
+async function saveWeather(){
+  const [city,lat,lon]=$('wCitySel').value.split('|');
+  toast('正在同步天气...');
+  await fetch(`/api/weather?city=${encodeURIComponent(city)}&lat=${lat}&lon=${lon}`);
+  toast('天气同步完成');
+  refresh();
+}
+async function saveLove(){
+  await fetch(`/api/love?d=${encodeURIComponent($('lDate').value)}&n=${encodeURIComponent($('lNote').value)}`);
+  toast('纪念日与情话已保存'); refresh();
+}
+async function delFile(p){
+  if(!confirm('确定删除这个文件吗？')) return;
+  await fetch('/api/del?p='+encodeURIComponent(p));
+  toast('已删除'); refresh();
+}
+
+async function upMusic(){
+  const f=$('mFile').files[0]; if(!f) return toast('请先选择 MP3/WAV 文件');
+  const ext=f.name.toLowerCase().endsWith('.wav')?'.wav':'.mp3';
+  const safe='song_'+Date.now().toString(36)+ext;
+  const title=f.name.replace(/\.(mp3|wav)$/i,'');
+  $('mUpBtn').disabled=true; $('mSt').textContent='上传中 '+f.name+' ...';
+  const fd=new FormData(); fd.append('file',f,safe);
+  const r=await fetch(`/api/upload?dir=/music&title=${encodeURIComponent(title)}`,{method:'POST',body:fd});
+  $('mUpBtn').disabled=false;
+  $('mSt').textContent=r.ok?'上传成功':'上传失败';
+  if(r.ok){ $('mFile').value=''; toast('歌曲上传成功'); refresh(); }
+}
+
+function imgTo320(file){
+  return new Promise((res,rej)=>{
+    const im=new Image();
+    im.onload=()=>{
+      const c=document.createElement('canvas'); c.width=320; c.height=240;
+      const g=c.getContext('2d');
+      const s=Math.max(320/im.width,240/im.height);
+      g.drawImage(im,(320-im.width*s)/2,(240-im.height*s)/2,im.width*s,im.height*s);
+      c.toBlob(b=>b?res(b):rej(),'image/jpeg',0.86);
+    };
+    im.onerror=rej; im.src=URL.createObjectURL(file);
+  });
+}
+async function upPhotos(){
+  const fs=$('pFile').files; if(!fs.length) return toast('请先选择照片');
+  $('pUpBtn').disabled=true;
+  for(let i=0;i<fs.length;i++){
+    $('pSt').textContent=`处理并上传 ${i+1}/${fs.length}...`;
+    const blob=await imgTo320(fs[i]);
+    const fd=new FormData(); fd.append('file',blob,`pic_${Date.now()}_${i}.jpg`);
+    await fetch('/api/upload?dir=/photos',{method:'POST',body:fd});
+  }
+  $('pUpBtn').disabled=false; $('pFile').value='';
+  $('pSt').textContent='全部上传完成'; toast('照片已同步到小电视'); refresh();
+}
+
+function setTpl(i,el){
+  curTpl=i;
+  document.querySelectorAll('#tplTabs .seg-tab').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active'); drawCard();
+}
+function loadCardImg(inp){
+  const f=inp.files[0]; if(!f) return;
+  const im=new Image(); im.onload=()=>{ cardImg=im; drawCard(); }; im.src=URL.createObjectURL(f);
+}
+function drawCard(){
+  const c=$('cardCanvas'), g=c.getContext('2d');
+  const title=$('cTitle').value||'', sub=$('cSub').value||'';
+  g.clearRect(0,0,320,240);
+  if(curTpl===0){
+    const gr=g.createLinearGradient(0,0,320,240);
+    gr.addColorStop(0,'#FFE4EE'); gr.addColorStop(1,'#E0F4F8');
+    g.fillStyle=gr; g.fillRect(0,0,320,240);
+    g.fillStyle='rgba(255,255,255,0.82)'; g.fillRect(20,20,280,200);
+    g.fillStyle='#FF7FA8'; g.fillRect(20,20,280,6);
+    g.fillStyle='#F33A7B'; g.font='bold 24px "PingFang SC","Microsoft YaHei",sans-serif'; g.textAlign='center';
+    g.fillText(title,160,104,260);
+    g.fillStyle='#4A4A52'; g.font='15px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(sub,160,144,256);
+    g.fillStyle='#A1A1AA'; g.font='12px monospace';
+    g.fillText('LOVE MINI TV · '+new Date().toISOString().slice(0,10),160,196);
+  }else if(curTpl===1){
+    g.fillStyle='#FAF5EC'; g.fillRect(0,0,320,240);
+    g.fillStyle='#1E1E22'; g.fillRect(16,14,288,164);
+    if(cardImg){
+      const s=Math.max(288/cardImg.width,164/cardImg.height);
+      g.save(); g.beginPath(); g.rect(16,14,288,164); g.clip();
+      g.drawImage(cardImg,16+(288-cardImg.width*s)/2,14+(164-cardImg.height*s)/2,cardImg.width*s,cardImg.height*s);
+      g.restore();
+    }else{
+      g.fillStyle='#FF7FA8'; g.font='bold 18px "PingFang SC",sans-serif'; g.textAlign='center';
+      g.fillText('可选配一张合照背景',160,102);
+    }
+    g.fillStyle='#2B2724'; g.font='bold 16px "PingFang SC","Microsoft YaHei",sans-serif'; g.textAlign='center';
+    g.fillText(title+'  '+sub,160,210,290);
+  }else if(curTpl===2){
+    const gr=g.createLinearGradient(0,0,320,240);
+    gr.addColorStop(0,'#141526'); gr.addColorStop(1,'#2A1B3D');
+    g.fillStyle=gr; g.fillRect(0,0,320,240);
+    g.strokeStyle='#FF7FA8'; g.lineWidth=2; g.strokeRect(16,16,288,208);
+    g.fillStyle='#FFD040'; g.font='bold 24px "PingFang SC","Microsoft YaHei",sans-serif'; g.textAlign='center';
+    g.fillText(title,160,104,260);
+    g.fillStyle='#E4E4E7'; g.font='15px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(sub,160,144,256);
+    g.fillStyle='#86C3D0'; g.font='12px monospace';
+    g.fillText('ON AIR · LATE NIGHT RADIO',160,196);
+  }else{
+    g.fillStyle='#F5EFE6'; g.fillRect(0,0,320,240);
+    g.fillStyle='#D86828'; g.fillRect(24,24,6,192);
+    g.fillStyle='#262422'; g.font='bold 24px "PingFang SC","Microsoft YaHei",sans-serif'; g.textAlign='left';
+    g.fillText(title,46,96,250);
+    g.fillStyle='#57534E'; g.font='15px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(sub,46,138,250);
+    g.fillStyle='#D86828'; g.font='bold 12px monospace';
+    g.fillText('NOTE · '+new Date().toISOString().slice(0,10),46,196);
+  }
+}
+async function sendCard(){
+  $('cSendBtn').disabled=true; drawCard();
+  $('cardCanvas').toBlob(async b=>{
+    const fd=new FormData(); fd.append('file',b,`card_${Date.now()}.jpg`);
+    const r=await fetch('/api/upload?dir=/photos',{method:'POST',body:fd});
+    $('cSendBtn').disabled=false;
+    if(r.ok){ await fetch('/api/tv?ch=0'); toast('情话卡片已推送到小电视'); refresh(); }
+    else toast('推送失败');
+  },'image/jpeg',0.9);
+}
+
+function openWifiDrop(){ $('wDrop').classList.add('open'); if(!wifiScanned) scanWifi(false); }
+document.addEventListener('click',e=>{ if(!e.target.closest('.combo')) $('wDrop').classList.remove('open'); });
+async function scanWifi(force){
+  $('wDropTip').textContent='正在扫描 2.4G Wi-Fi...';
+  try{
+    wifiNets=await (await fetch('/api/wifi/scan')).json(); wifiScanned=true;
+    $('wDropTip').textContent=`发现 ${wifiNets.length} 个网络`; filterWifi();
+  }catch(e){ $('wDropTip').textContent='扫描失败，可直接手动输入'; }
+}
+function filterWifi(){
+  const q=$('wSsid').value.trim().toLowerCase();
+  const list=q?wifiNets.filter(n=>n.ssid.toLowerCase().includes(q)):wifiNets;
+  $('wList').innerHTML=list.map(n=>`<div class="drop-item" onclick="$('wSsid').value='${esc(n.ssid)}';$('wDrop').classList.remove('open')"><span class="row" style="gap:6px"><svg class="ic" style="width:14px;height:14px"><use href="#${n.lock?'i-lock':'i-unlock'}"/></svg>${esc(n.ssid)}</span><span class="muted mono">${n.rssi}dBm</span></div>`).join('');
+}
+async function saveWifi(){
+  const s=$('wSsid').value.trim(); if(!s) return toast('请先选择或输入 Wi-Fi');
+  await fetch(`/api/wifi?s=${encodeURIComponent(s)}&p=${encodeURIComponent($('wPass').value)}`);
+  toast('已保存 Wi-Fi，小电视重启联网中...');
+}
+
+async function checkCloudOta(){
+  const u=$('otaUrl').value.trim();
+  if(!u){ toast('请先填写云端 OTA 地址'); return; }
+  $('chkBtn').disabled=true; $('goCloudBtn').style.display='none'; $('oSt').textContent='正在检查云端版本...';
+  const cur=lastState.ver||$('sVer').textContent;
+  try{
+    const r=await fetch(u+(u.includes('?')?'&':'?')+'t='+Date.now());
+    if(!r.ok) throw 0;
+    const d=await r.json();
+    $('chkBtn').disabled=false;
+    if(d.version && d.version!==cur && d.url){
+      cloudBinUrl=d.url;
+      $('oSt').textContent=`发现新版本 ${d.version}（当前 ${cur}）${d.notes?' · '+d.notes:''}`;
+      $('goCloudBtn').style.display='inline-flex';
+    }else{
+      $('oSt').textContent=`已是最新版本 ${cur}`;
+    }
+    return;
+  }catch(e){}
+  try{
+    const d=await (await fetch('/api/ota/check?url='+encodeURIComponent(u))).json();
+    $('chkBtn').disabled=false;
+    if(!d.ok){ $('oSt').textContent='检查失败：'+(d.err||'未知错误'); return; }
+    if(d.hasUpdate){
+      cloudBinUrl=d.binUrl;
+      $('oSt').textContent=`发现新版本 ${d.remote}（当前 ${d.current}）${d.notes?' · '+d.notes:''}`;
+      $('goCloudBtn').style.display='inline-flex';
+    }else{
+      $('oSt').textContent=`已是最新版本 ${d.current}`;
+    }
+  }catch(e){ $('chkBtn').disabled=false; $('oSt').textContent='请求失败'; }
+}
+function waitReboot(msg){
+  let n=0; $('oSt').textContent=msg;
+  const t=setInterval(async()=>{
+    n++; $('oSt').textContent=`${msg} (${n*2}s)...`;
+    try{ const r=await fetch('/api/status',{cache:'no-store'}); if(r.ok){ clearInterval(t); $('oSt').textContent='升级成功！刷新中...'; setTimeout(()=>location.reload(),800); } }catch(e){}
+    if(n>90){ clearInterval(t); $('oSt').textContent='等待时间较长，请查看小电视屏幕进度或手动刷新网页'; }
+  },2000);
+}
+async function startCloudOta(){
+  if(!cloudBinUrl) return;
+  $('goCloudBtn').disabled=true;
+  try{
+    $('oSt').textContent='极速通道：浏览器正在从云端拉取固件...';
+    const resp=await fetch(cloudBinUrl+(cloudBinUrl.includes('?')?'&':'?')+'t='+Date.now());
+    if(!resp.ok) throw 0;
+    const total=Number(resp.headers.get('content-length')||0);
+    const reader=resp.body.getReader();
+    const chunks=[]; let got=0;
+    while(true){
+      const {done,value}=await reader.read();
+      if(done) break;
+      chunks.push(value); got+=value.length;
+      if(total>0) $('oSt').textContent=`极速下载固件 ${Math.round(got/total*100)}% (${Math.round(got/1024)}KB)...`;
+    }
+    const blob=new Blob(chunks,{type:'application/octet-stream'});
+    $('oSt').textContent='下载完成，正在局域网秒推给小电视...';
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/ota',true);
+    xhr.upload.onprogress=e=>{ if(e.lengthComputable) $('oSt').textContent=`局域网刷写中 ${Math.round(e.loaded/e.total*100)}%...`; };
+    xhr.onload=()=>{ if(xhr.status===200) waitReboot('刷写完成，小电视重启中'); else { $('goCloudBtn').disabled=false; $('oSt').textContent='刷写失败'; } };
+    xhr.onerror=()=>waitReboot('刷写完成，小电视重启中');
+    const fd=new FormData(); fd.append('update',blob,'firmware.bin'); xhr.send(fd);
+    return;
+  }catch(e){}
+  $('oSt').textContent='正在由小电视直连云端拉取固件...';
+  await fetch('/api/ota/cloud?url='+encodeURIComponent(cloudBinUrl),{method:'POST'});
+  waitReboot('小电视正在拉取云端固件并重启');
+}
+function upOta(){
+  const f=$('oFile').files[0]; if(!f) return toast('请先选择 .bin 固件');
+  $('oUpBtn').disabled=true;
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST','/api/ota',true);
+  xhr.upload.onprogress=e=>{ if(e.lengthComputable) $('oSt').textContent=`上传固件 ${Math.round(e.loaded/e.total*100)}%...`; };
+  xhr.onload=()=>{ if(xhr.status===200) waitReboot('刷写完成，等待重启'); else { $('oUpBtn').disabled=false; $('oSt').textContent='升级失败'; } };
+  xhr.onerror=()=>waitReboot('刷写完成，等待重启');
+  const fd=new FormData(); fd.append('update',f,f.name); xhr.send(fd);
+}
+
+drawCard(); refresh(); setInterval(refresh,4000);
+</script>
+</body>
+</html>
+)rawliteral";
