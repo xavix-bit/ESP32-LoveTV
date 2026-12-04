@@ -164,6 +164,11 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 .btn.sec{background:var(--sub-bg);color:var(--ink);box-shadow:none;border:1px solid var(--glass-bd)}
 .btn.del{background:var(--danger-bg);color:var(--danger);box-shadow:none;padding:6px 11px;font-size:12px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.dropzone{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border:1.5px dashed var(--pri);border-radius:var(--r-md);background:var(--pri-soft);cursor:pointer;transition:.18s;margin-top:8px}
+.dropzone:hover{background:rgba(255,127,168,.20)}
+.dropzone .dz-t{font-size:13px;font-weight:700;color:var(--pri-vivid);display:flex;align-items:center;gap:7px}
+.prog{height:5px;border-radius:999px;background:var(--track);overflow:hidden;margin-top:8px;display:none}
+.prog i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--pri),var(--pri-vivid));transition:width .2s}
 
 .toggle-row{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:var(--r-md);background:var(--sub-bg);margin-bottom:10px;gap:12px}
 .toggle-hd{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700}
@@ -404,13 +409,12 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
         <div class="card">
           <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-image"/></svg>普通照片上传</h3><span class="muted">自动裁剪为 320×240</span></div>
-          <div class="sub-box">
-            <div class="row">
-              <input type="file" id="pFile" accept="image/*" multiple style="flex:1;font-size:12px">
-              <button class="btn" id="pUpBtn" onclick="upPhotos()"><svg class="ic"><use href="#i-upload"/></svg>上传照片</button>
-            </div>
-            <div class="muted" id="pSt" style="margin-top:8px;color:var(--pri-vivid)"></div>
+          <input type="file" id="pFile" accept="image/*" multiple style="display:none" onchange="upPhotos()">
+          <div class="dropzone" onclick="$('pFile').click()">
+            <span class="dz-t"><svg class="ic"><use href="#i-upload"/></svg>点击选择照片（支持多选，选完自动上传）</span>
+            <span class="muted">JPG / PNG</span>
           </div>
+          <div class="muted" id="pSt" style="margin-top:8px;color:var(--pri-vivid)"></div>
           <div class="pgrid" id="pGrid"></div>
         </div>
       </div>
@@ -440,10 +444,12 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <input type="checkbox" id="cloudComp" checked>
             <span>小喇叭专属优化（32kHz 64kbps + 160Hz防破音 + 人声增强，10MB → ~1.5MB）</span>
           </label>
-          <div class="row">
-            <input type="file" id="cloudFiles" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="flex:1;font-size:12px">
-            <button class="btn" id="cloudUpBtn" onclick="uploadCloudSongs()"><svg class="ic"><use href="#i-upload"/></svg>压缩并上传</button>
+          <input type="file" id="cloudFiles" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="display:none" onchange="uploadCloudSongs()">
+          <div class="dropzone" id="cloudUpBtn" onclick="$('cloudFiles').click()">
+            <span class="dz-t"><svg class="ic"><use href="#i-upload"/></svg>点击选择音频批量传云歌单（选完自动压缩上传）</span>
+            <span class="muted">1GB 云空间</span>
           </div>
+          <div class="prog" id="cloudProg"><i></i></div>
         </div>
         <div class="muted" id="cloudSt" style="color:var(--pri-vivid);margin-bottom:6px"></div>
         <div id="cloudList" style="max-height:240px;overflow-y:auto"></div>
@@ -502,10 +508,12 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             </div>
           </div>
         </div>
-        <div class="row">
-          <input type="file" id="mFile" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" style="flex:1;font-size:12px">
-          <button class="btn" id="mUpBtn" onclick="upMusic()"><svg class="ic"><use href="#i-upload"/></svg>自动压缩并传到本地</button>
+        <input type="file" id="mFile" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="display:none" onchange="upMusic()">
+        <div class="dropzone" id="mUpBtn" onclick="$('mFile').click()">
+          <span class="dz-t"><svg class="ic"><use href="#i-upload"/></svg>点击选择音频传到本地（自动 64k 优化 · 支持多选）</span>
+          <span class="muted mono" id="mFreeTxt">本地剩余 -</span>
         </div>
+        <div class="prog" id="mProg"><i></i></div>
         <div class="muted" id="mSt" style="margin-top:6px;color:var(--pri-vivid)"></div>
         <div id="mList" style="margin-top:10px"></div>
       </div>
@@ -702,6 +710,8 @@ async function refresh(){
     $('hChKnob').textContent=`CH${(d.channel||0)+1} ${CH_NAMES[d.channel||0]} / ${km}`;
 
     $('mFlash').textContent=`${d.usedMB}/${d.totalMB}M`;
+    const freeMB=Math.max(0,(Number(d.totalMB||9.76)-Number(d.usedMB||0))).toFixed(1);
+    if($('mFreeTxt')) $('mFreeTxt').textContent=`本地剩余 ${freeMB} MB`;
     $('mVol').textContent=d.vol+'%';
     $('mBri').textContent=(d.brightness||85)+'%';
     const hasW=(d.weatherTemp!==undefined && d.weatherTemp>-90);
@@ -980,34 +990,42 @@ async function delFile(p){
 }
 
 async function upMusic(){
-  const f=$('mFile').files[0]; if(!f) return toast('请先选择音频文件');
-  const title=f.name.replace(/\.(mp3|wav|flac|m4a|ogg)$/i,'');
-  $('mUpBtn').disabled=true;
-  let payload=f, ext='.mp3';
-  const isMp3=/\.mp3$/i.test(f.name);
-  if((!isMp3 || f.size>2*1024*1024) && typeof lamejs!=='undefined'){
-    try{
-      const origMB=(f.size/1048576).toFixed(1);
-      $('mSt').textContent=`正在自动压缩 ${title} (${origMB}MB)...`;
-      payload=await compressToMonoMp3(f,p=>{$('mSt').textContent=`压缩中 ${title}: ${p}%...`;});
-      $('mSt').textContent=`压缩完成 ${origMB}MB → ${(payload.size/1048576).toFixed(2)}MB，上传中...`;
-    }catch(e){ if(!isMp3){ $('mUpBtn').disabled=false; $('mSt').textContent='解码失败'; return; } }
-  }else{
-    if(/\.wav$/i.test(f.name)) ext='.wav';
-    $('mSt').textContent='上传中 '+f.name+' ...';
+  const fs=$('mFile').files; if(!fs.length) return;
+  const bar=$('mProg'), fill=bar.firstElementChild;
+  bar.style.display='block'; fill.style.width='5%';
+  for(let i=0;i<fs.length;i++){
+    const f=fs[i];
+    const title=f.name.replace(/\.(mp3|wav|flac|m4a|ogg)$/i,'');
+    let payload=f, ext='.mp3';
+    const isMp3=/\.mp3$/i.test(f.name);
+    if((!isMp3 || f.size>2*1024*1024) && typeof lamejs!=='undefined'){
+      try{
+        const origMB=(f.size/1048576).toFixed(1);
+        $('mSt').textContent=`(${i+1}/${fs.length}) 正在压缩 ${title} (${origMB}MB)...`;
+        payload=await compressToMonoMp3(f,p=>{ fill.style.width=Math.round(p*0.7)+'%'; $('mSt').textContent=`(${i+1}/${fs.length}) 压缩 ${title}: ${p}%`; });
+        $('mSt').textContent=`(${i+1}/${fs.length}) ${origMB}MB → ${(payload.size/1048576).toFixed(2)}MB，写入本地...`;
+      }catch(e){ if(!isMp3){ $('mSt').textContent='解码失败: '+f.name; continue; } }
+    }else{
+      if(/\.wav$/i.test(f.name)) ext='.wav';
+      $('mSt').textContent=`(${i+1}/${fs.length}) 上传中 ${title}...`;
+    }
+    const freeBytes=Math.max(0,(Number(lastState.totalMB||9.76)-Number(lastState.usedMB||0))*1048576);
+    if(payload.size>freeBytes-128*1024){
+      $('mSt').textContent=`本地闪存剩余不足（剩 ${(freeBytes/1048576).toFixed(1)}MB），请点上方「我的专属云歌单 → 传云歌」存云端！`;
+      break;
+    }
+    fill.style.width='85%';
+    const safe='song_'+Date.now().toString(36)+ext;
+    const fd=new FormData(); fd.append('file',payload,safe);
+    const r=await fetch(`/api/upload?dir=/music&title=${encodeURIComponent(title)}`,{method:'POST',body:fd});
+    if(r.ok){ fill.style.width='100%'; await refresh(); }
+    else { $('mSt').textContent='上传失败: '+title; break; }
   }
-  const freeBytes=Math.max(0,(Number(lastState.totalMB||9.76)-Number(lastState.usedMB||0))*1048576);
-  if(payload.size>freeBytes-128*1024){
-    $('mUpBtn').disabled=false;
-    $('mSt').textContent=`本地闪存剩余不足（剩 ${(freeBytes/1048576).toFixed(1)}MB），建议点上方「我的专属云歌单 → 传云歌」存云端！`;
-    return;
+  $('mFile').value='';
+  setTimeout(()=>{ bar.style.display='none'; fill.style.width='0%'; },1200);
+  if(!$('mSt').textContent.includes('不足') && !$('mSt').textContent.includes('失败')){
+    $('mSt').textContent='全部优化并上传完成'; toast('本地歌曲上传完成');
   }
-  const safe='song_'+Date.now().toString(36)+ext;
-  const fd=new FormData(); fd.append('file',payload,safe);
-  const r=await fetch(`/api/upload?dir=/music&title=${encodeURIComponent(title)}`,{method:'POST',body:fd});
-  $('mUpBtn').disabled=false;
-  $('mSt').textContent=r.ok?'上传成功':'上传失败';
-  if(r.ok){ $('mFile').value=''; toast('歌曲上传成功'); refresh(); }
 }
 
 function imgTo320(file){
@@ -1024,15 +1042,14 @@ function imgTo320(file){
   });
 }
 async function upPhotos(){
-  const fs=$('pFile').files; if(!fs.length) return toast('请先选择照片');
-  $('pUpBtn').disabled=true;
+  const fs=$('pFile').files; if(!fs.length) return;
   for(let i=0;i<fs.length;i++){
     $('pSt').textContent=`处理并上传 ${i+1}/${fs.length}...`;
     const blob=await imgTo320(fs[i]);
     const fd=new FormData(); fd.append('file',blob,`pic_${Date.now()}_${i}.jpg`);
     await fetch('/api/upload?dir=/photos',{method:'POST',body:fd});
   }
-  $('pUpBtn').disabled=false; $('pFile').value='';
+  $('pFile').value='';
   $('pSt').textContent='全部上传完成'; toast('照片已同步到小电视'); refresh();
 }
 
