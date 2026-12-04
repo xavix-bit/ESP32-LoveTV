@@ -50,6 +50,8 @@ const int TFT_H = 240;
 #define C_CLOUD    0xCE9C  // #C9D3E3 云朵灰蓝
 #define C_CLOUD2   0xDF3E  // #DDE5F0 云朵高光
 #define C_RAIN     0x6D5B  // #6FA8DC 雨滴蓝
+#define C_ESPRESSO 0x3923  // #3D241C 浓缩深咖 (黑胶唱片/高对比)
+#define C_LATTE    0xE636  // #E5C3B3 拿铁奶泡棕
 
 static SPIClass tftSPI(FSPI);
 static bool tftSpiBegun = false;
@@ -528,25 +530,124 @@ static void drawWeatherIcon(int cx, int cy, int code) {
   if (code == 0) {
     tftFillCircle(cx, cy, 10, C_GOLD);
     tftFillCircle(cx, cy, 7, C_ORANGE);
-    tftFillCircle(cx - 2, cy - 2, 4, C_GOLD);
+    tftFillCircle(cx - 2, cy - 2, 3, C_CARD);
     tftFillRect(cx - 1, cy - 16, 2, 4, C_GOLD);
     tftFillRect(cx - 1, cy + 12, 2, 4, C_GOLD);
     tftFillRect(cx - 16, cy - 1, 4, 2, C_GOLD);
     tftFillRect(cx + 12, cy - 1, 4, 2, C_GOLD);
+    tftFillRect(cx - 11, cy - 11, 3, 3, C_GOLD);
+    tftFillRect(cx + 9,  cy - 11, 3, 3, C_GOLD);
+    tftFillRect(cx - 11, cy + 9,  3, 3, C_GOLD);
+    tftFillRect(cx + 9,  cy + 9,  3, 3, C_GOLD);
   } else if (code <= 48) {
-    tftFillCircle(cx - 5, cy + 1, 7, C_CLOUD);
-    tftFillCircle(cx + 5, cy + 2, 6, C_CLOUD);
-    tftFillCircle(cx, cy - 4, 7, C_CLOUD2);
-    tftFillRect(cx - 10, cy + 2, 20, 6, C_CLOUD);
+    tftFillCircle(cx - 6, cy + 2, 7, C_CLOUD);
+    tftFillCircle(cx + 6, cy + 3, 6, C_CLOUD);
+    tftFillCircle(cx, cy - 3, 8, C_CLOUD2);
+    tftFillRect(cx - 11, cy + 3, 22, 6, C_CLOUD);
   } else {
-    tftFillCircle(cx - 5, cy - 2, 6, C_CLOUD);
-    tftFillCircle(cx + 5, cy - 1, 5, C_CLOUD);
-    tftFillCircle(cx, cy - 6, 6, C_CLOUD2);
-    tftFillRect(cx - 9, cy - 1, 18, 5, C_CLOUD);
+    tftFillCircle(cx - 6, cy - 2, 6, C_CLOUD);
+    tftFillCircle(cx + 6, cy - 1, 5, C_CLOUD);
+    tftFillCircle(cx, cy - 6, 7, C_CLOUD2);
+    tftFillRect(cx - 10, cy - 1, 20, 5, C_CLOUD);
     tftFillRect(cx - 7, cy + 7, 2, 6, C_RAIN);
     tftFillRect(cx,     cy + 9, 2, 6, C_RAIN);
     tftFillRect(cx + 7, cy + 7, 2, 6, C_RAIN);
   }
+}
+
+// -------------------- 咖啡馆主题像素插画原语 (无冗余爱心) --------------------
+// 5 瓣小樱花
+static void tftDrawSakura(int cx, int cy, int r, uint16_t petalCol = C_PINK, uint16_t centerCol = C_GOLD) {
+  static const int8_t DX[5] = { 0,  9,  6, -6, -9};
+  static const int8_t DY[5] = {-9, -3,  8,  8, -3};
+  int pr = max(2, r / 2);
+  for (int i = 0; i < 5; i++) {
+    tftFillCircle(cx + (DX[i] * r) / 10, cy + (DY[i] * r) / 10, pr, petalCol);
+  }
+  tftFillCircle(cx, cy, max(1, r / 3), centerCol);
+}
+
+// 复古拍立得相机插画 (空相册占位)
+static void tftDrawCameraIcon(int cx, int cy) {
+  tftFillRoundRect(cx - 38, cy - 22, 76, 50, 10, C_CREAM);
+  tftFillRoundRect(cx - 38, cy - 22, 76, 16, 8, C_CARD2);
+  tftFillRect(cx - 38, cy - 12, 76, 6, C_CARD2);
+  tftFillRoundRect(cx - 14, cy - 30, 28, 12, 4, C_BORDER); // 顶部取景器突起
+  tftFillCircle(cx + 24, cy - 15, 4, C_ROSE);              // 樱花快门键
+  tftFillRect(cx - 28, cy - 18, 10, 6, C_GOLD);            // 闪光灯
+  tftFillCircle(cx, cy + 5, 17, C_LATTE);                  // 镜头外圈
+  tftFillCircle(cx, cy + 5, 13, C_ESPRESSO);               // 镜头深圈
+  tftFillCircle(cx, cy + 5, 8, C_CYAN);                    // 镜片反光
+  tftFillCircle(cx - 3, cy + 2, 3, C_WHITE);               // 镜片高光
+}
+
+// 热气腾腾拿铁咖啡杯 (支持蒸汽动画 phase 0..3)
+static void tftDrawCoffeeSteam(int cx, int topY, int phase, uint16_t bgCol) {
+  tftFillRect(cx - 16, topY - 18, 32, 18, bgCol);
+  int off = (phase % 2 == 0) ? 0 : 2;
+  for (int i = -1; i <= 1; i++) {
+    int sx = cx + i * 10;
+    int sy = topY - 4 - ((phase + i + 2) % 3) * 3;
+    tftFillRect(sx + off - 1, sy - 6, 2, 5, C_LATTE);
+    tftFillRect(sx - off,     sy - 11, 2, 5, C_BORDER);
+  }
+}
+
+static void tftDrawCoffeeCup(int cx, int cy, int steamPhase = 0, uint16_t bgCol = C_CARD) {
+  // 底部杯碟
+  tftFillRoundRect(cx - 28, cy + 16, 56, 8, 4, C_BORDER);
+  tftFillRect(cx - 22, cy + 16, 44, 3, C_WHITE);
+  // 咖啡杯把手 (右侧 C 型)
+  tftFillRoundRect(cx + 16, cy - 6, 12, 16, 5, C_BORDER);
+  tftFillRoundRect(cx + 18, cy - 2, 7, 8, 3, bgCol);
+  // 奶油白杯身 + 樱花杯套
+  tftFillRoundRect(cx - 20, cy - 14, 40, 31, 8, C_WHITE);
+  tftFillRect(cx - 20, cy - 14, 40, 6, C_WHITE);
+  tftFillRect(cx - 20, cy - 2, 40, 10, C_PINK_DK);
+  tftFillCircle(cx, cy + 3, 3, C_ROSE);
+  // 顶部拿铁咖啡液面 + 拉花奶泡点
+  tftFillRoundRect(cx - 17, cy - 14, 34, 6, 3, C_GOLD);
+  tftFillRect(cx - 6, cy - 12, 8, 2, C_WHITE);
+  // 袅袅蒸汽
+  tftDrawCoffeeSteam(cx, cy - 16, steamPhase, bgCol);
+}
+
+// 复古黑胶唱片 (支持轻量旋转高光动画，无闪烁)
+static void tftDrawVinylStatic(int cx, int cy, int r) {
+  tftFillCircle(cx, cy, r, C_ESPRESSO);
+  tftFillCircle(cx, cy, r - 6, C_CREAM);
+  tftFillCircle(cx, cy, r - 7, C_ESPRESSO);
+  tftFillCircle(cx, cy, r - 14, C_CREAM);
+  tftFillCircle(cx, cy, r - 15, C_ESPRESSO);
+  int lr = max(8, r * 36 / 100);
+  tftFillCircle(cx, cy, lr, C_PINK);
+  tftFillCircle(cx, cy, lr - 4, C_PINK_DK);
+  tftFillCircle(cx, cy, max(2, r / 12), C_WHITE);
+  // 右上角简易唱臂
+  tftFillCircle(cx + r - 2, cy - r + 8, 5, C_LATTE);
+  tftFillCircle(cx + r - 2, cy - r + 8, 2, C_CREAM);
+  tftFillRect(cx + r - 4, cy - r + 12, 3, r - 4, C_LATTE);
+  tftFillRect(cx + r - 9, cy + 4, 8, 5, C_ROSE);
+}
+
+static void tftUpdateVinylSpin(int cx, int cy, int r, int step) {
+  static const int8_t COS8[8] = {10,  7,  0, -7, -10, -7,  0,  7};
+  static const int8_t SIN8[8] = { 0,  7, 10,  7,   0, -7,-10, -7};
+  int gr = r - 10;
+  int prev = (step + 7) & 7;
+  int cur  = step & 7;
+  tftFillRect(cx + (COS8[prev] * gr) / 10 - 2, cy + (SIN8[prev] * gr) / 10 - 2, 4, 4, C_ESPRESSO);
+  tftFillRect(cx - (COS8[prev] * gr) / 10 - 2, cy - (SIN8[prev] * gr) / 10 - 2, 4, 4, C_ESPRESSO);
+  tftFillRect(cx + (COS8[cur]  * gr) / 10 - 2, cy + (SIN8[cur]  * gr) / 10 - 2, 4, 4, C_LATTE);
+  tftFillRect(cx - (COS8[cur]  * gr) / 10 - 2, cy - (SIN8[cur]  * gr) / 10 - 2, 4, 4, C_PINK_DK);
+}
+
+// 顶部极简 Wi-Fi 信号图标
+static void tftDrawWifiBars(int x, int y, bool ok) {
+  uint16_t c = ok ? C_MINT : C_DIM;
+  tftFillRect(x,      y + 6, 3, 4, c);
+  tftFillRect(x + 5,  y + 3, 3, 7, c);
+  tftFillRect(x + 10, y,     3, 10, c);
 }
 
 // 旋钮中断 (标准 16 态格雷码查表)
@@ -625,65 +726,109 @@ static void renderPhotoChannel(fs::FS* fs) {
   tftFillScreen(C_DARK);
   tftDrawRoundCard(14, 14, 292, 212, 16, C_CARD, C_BORDER);
   tftDrawGradBar(28, 16, 264, 4);
-  tftDrawHeart(160, 88, 6, C_PINK, true);
-  tftDrawTextCenter(160, 140, "LOVE MINI TV", C_CREAM, C_CARD, 2);
-  tftDrawTextCenter(160, 174, "UPLOAD PHOTOS ON WEB", C_CYAN, C_CARD, 2);
+  tftDrawSakura(36, 38, 7, C_PINK_DK, C_GOLD);
+  tftDrawSakura(284, 38, 7, C_PINK_DK, C_GOLD);
+  tftDrawCameraIcon(160, 92);
+  tftDrawTextCenter(160, 142, "POLAROID ALBUM", C_CREAM, C_CARD, 2);
+  tftDrawTextCenter(160, 174, "UPLOAD AT LOVETV.LOCAL", C_CYAN, C_CARD, 2);
 }
 
-// -------------------- CH 2: 精致 Bento 纪念日卡片 --------------------
+// -------------------- CH 2: 日式咖啡馆撕页台历 + 里程碑进度 --------------------
 static void renderLoveDaysChannel(const String& loveDate, const String& ip) {
   int days = calcLoveDays(loveDate);
+  int weeks = days / 7;
+  int yrs10 = (days * 10) / 365;
+  int nextMile = ((days / 100) + 1) * 100;
+  int milePct  = constrain((days % 100), 1, 100);
+
   tftFillScreen(C_DARK);
-  tftDrawRoundCard(12, 12, 296, 216, 16, C_CARD, C_BORDER);
-  tftDrawGradBar(28, 14, 264, 4);
 
-  // 左侧双层柔光立体爱心徽章
-  tftFillCircle(82, 106, 44, C_PINK_DK);
-  tftDrawHeart(82, 108, 5, C_ROSE, true);
+  // 顶部咖啡馆状态栏
+  tftDrawSakura(20, 14, 5, C_PINK, C_GOLD);
+  tftDrawText(32, 10, "CALENDAR / CAFE EDITION", C_CYAN, C_DARK, 1);
+  tftFillRoundRect(246, 6, 62, 16, 6, C_PINK_DK);
+  tftDrawTextCenter(277, 10, "CH 02", C_ROSE, C_PINK_DK, 1);
 
-  // 右侧天数 Bento 卡片
-  tftFillRoundRect(142, 34, 150, 26, 12, C_PINK_DK);
-  tftDrawTextCenter(217, 41, "LOVE DAYS", C_ROSE, C_PINK_DK, 2);
+  // 左侧 3D 双环撕页台历 (12, 32, 166, 144)
+  tftDrawRoundCard(12, 32, 166, 144, 14, C_CARD, C_BORDER);
+  tftFillRoundRect(13, 33, 164, 28, 12, C_PINK);
+  tftFillRect(13, 49, 164, 12, C_PINK);
+  // 顶部双金属装订环
+  for (int rx = 46; rx <= 140; rx += 94) {
+    tftFillCircle(rx, 40, 4, C_ESPRESSO);
+    tftFillRoundRect(rx - 3, 25, 6, 16, 3, C_CARD);
+    tftFillRect(rx - 1, 27, 2, 12, C_LATTE);
+  }
+  tftDrawTextCenter(95, 42, "TOGETHER", C_WHITE, C_PINK, 2);
 
+  // 台历核心天数
   char numBuf[16];
   snprintf(numBuf, sizeof(numBuf), "%d", days);
   int scale = (days >= 1000) ? 4 : 5;
-  tftDrawTextCenter(217, 78, numBuf, C_GOLD, C_CARD, scale);
-  tftDrawTextCenter(217, 134, "DAYS TOGETHER", C_CREAM, C_CARD, 1);
+  tftDrawTextCenter(95, 76, numBuf, C_CREAM, C_CARD, scale);
+  tftDrawTextCenter(95, 122, "DAYS", C_ROSE, C_CARD, 2);
 
-  // 底部圆角纪念日期胶囊
-  tftDrawRoundCard(26, 172, 268, 40, 12, C_CARD2, C_BORDER);
-  tftDrawHeart(46, 192, 2, C_PINK, false);
+  // 下一个百日里程碑进度条
+  char mBuf[20];
+  snprintf(mBuf, sizeof(mBuf), "NEXT %dD", nextMile);
+  tftDrawText(24, 145, mBuf, C_CYAN, C_CARD, 1);
+  char pBuf[8];
+  snprintf(pBuf, sizeof(pBuf), "%d%%", milePct);
+  tftDrawText(142, 145, pBuf, C_GOLD, C_CARD, 1);
+  tftFillRoundRect(24, 158, 142, 8, 4, C_DIM);
+  tftFillRoundRect(24, 158, max(8, 142 * milePct / 100), 8, 4, C_PINK);
+
+  // 右侧咖啡伴侣卡片 (186, 32, 122, 144)
+  tftDrawRoundCard(186, 32, 122, 144, 14, C_CARD, C_BORDER);
+  tftDrawCoffeeCup(246, 80, 0, C_CARD);
+
+  char wBuf[16], yBuf[16];
+  snprintf(wBuf, sizeof(wBuf), "%d WEEKS", weeks);
+  snprintf(yBuf, sizeof(yBuf), "%d.%d YRS", yrs10 / 10, yrs10 % 10);
+  tftFillRoundRect(196, 114, 102, 22, 8, C_CARD2);
+  tftDrawTextCenter(247, 121, wBuf, C_CREAM, C_CARD2, 1);
+  tftFillRoundRect(196, 142, 102, 22, 8, C_PINK_DK);
+  tftDrawTextCenter(247, 149, yBuf, C_ROSE, C_PINK_DK, 1);
+
+  // 底部咖啡票根样式日期栏 (12, 184, 296, 44)
+  tftDrawRoundCard(12, 184, 296, 44, 12, C_CARD2, C_BORDER);
+  tftFillCircle(12, 206, 7, C_DARK);   // 左侧票根缺口
+  tftFillCircle(308, 206, 7, C_DARK);  // 右侧票根缺口
+  tftDrawSakura(38, 206, 6, C_PINK, C_GOLD);
+  tftDrawSakura(282, 206, 6, C_PINK, C_GOLD);
   char subBuf[32];
   snprintf(subBuf, sizeof(subBuf), "SINCE %s", loveDate.c_str());
-  tftDrawTextCenter(166, 186, subBuf, C_CYAN, C_CARD2, 2);
-  tftDrawHeart(274, 192, 2, C_PINK, false);
+  tftDrawTextCenter(160, 199, subBuf, C_CREAM, C_CARD2, 2);
 }
 
-// -------------------- CH 3: 精致 Bento 时钟天气 + 峰值悬浮频谱音响 --------------------
-static int visPeak[14] = {0};
+// -------------------- CH 3: 翻页时钟 + 天气 + 黑胶频谱 Hi-Fi 台 --------------------
+static int visPeak[10] = {0};
 
 static void drawAudioVisualizer(bool active, int audioLvl = 0) {
-  static const uint16_t BAR_COL[14] = {
-    C_ROSE, C_ROSE, C_PINK, C_PINK, C_ORANGE, C_GOLD, C_GOLD,
-    C_MINT, C_MINT, C_CYAN, C_CYAN, C_PINK, C_ROSE, C_ROSE
+  static const uint16_t BAR_COL[10] = {
+    C_ROSE, C_PINK, C_PINK, C_ORANGE, C_GOLD,
+    C_GOLD, C_ORANGE, C_PINK, C_PINK, C_ROSE
   };
-  // 真实音乐能量包络权重曲线（中间低音/人声更饱满，两侧高频微颤）
-  static const uint8_t BAND_W[14] = {55, 70, 82, 92, 98, 100, 100, 96, 90, 84, 76, 68, 60, 52};
-  const int baseX = 24, topY = 174, barW = 12, totalH = 42, maxH = 38;
+  static const uint8_t BAND_W[10] = {62, 78, 90, 98, 100, 98, 92, 82, 72, 58};
+  const int baseX = 86, topY = 172, barW = 14, totalH = 46, maxH = 42;
   uint16_t bgSw   = swap16(C_CARD2);
   uint16_t peakSw = swap16(C_CREAM);
   uint16_t dimSw  = swap16(C_DIM);
-  static uint8_t smoothH[14] = {3};
+  static uint8_t smoothH[10] = {3};
+  static uint8_t miniSpin = 0;
 
-  for (int i = 0; i < 14; i++) {
+  if (active) {
+    miniSpin = (miniSpin + 1) & 7;
+    tftUpdateVinylSpin(44, 186, 26, miniSpin);
+  }
+
+  for (int i = 0; i < 10; i++) {
     int targetH = 3;
     if (active) {
-      int jitter = (int)(esp_random() % 11) - 4; // 细微频段差异
+      int jitter = (int)(esp_random() % 11) - 4;
       int scaled = (audioLvl * BAND_W[i]) / 100 + jitter;
       targetH = constrain(scaled * maxH / 100, 4, maxH);
     }
-    // 升快降慢，模拟专业音乐频谱阻尼感
     if (targetH > smoothH[i]) smoothH[i] = targetH;
     else if (smoothH[i] > targetH) smoothH[i] = max(targetH, (int)smoothH[i] - 4);
     int h = smoothH[i];
@@ -703,7 +848,7 @@ static void drawAudioVisualizer(bool active, int audioLvl = 0) {
       for (int c = 0; c < barW; c++) charBuf[base + c] = pix;
     }
 
-    int x = baseX + i * 20;
+    int x = baseX + i * 21;
     tftSPI.beginTransaction(SPISettings(16000000, MSBFIRST, SPI_MODE0));
     tftSetAddr(x, topY, x + barW - 1, topY + totalH - 1);
     digitalWrite(TFT_DC, HIGH);
@@ -714,117 +859,165 @@ static void drawAudioVisualizer(bool active, int audioLvl = 0) {
   }
 }
 
+static void drawClockTopRightStatus() {
+  tftFillRect(160, 4, 154, 18, C_DARK);
+  static const char* MTAG[5] = {"KNOB: CH", "KNOB: PIC", "KNOB: VOL", "KNOB: BRI", "KNOB: SONG"};
+  tftFillRoundRect(166, 5, 86, 15, 6, C_PINK_DK);
+  tftDrawTextCenter(209, 9, MTAG[knobMode % 5], C_ROSE, C_PINK_DK, 1);
+  tftDrawWifiBars(294, 7, WiFi.status() == WL_CONNECTED);
+}
+
 static void drawClockWeatherCard() {
-  tftDrawRoundCard(214, 10, 96, 120, 14, C_CARD, C_BORDER);
+  drawClockTopRightStatus();
+  tftDrawRoundCard(214, 24, 96, 110, 14, C_CARD, C_BORDER);
   if (weatherCode >= 0 && weatherTemp > -90.0f) {
-    drawWeatherIcon(262, 42, weatherCode);
+    drawWeatherIcon(262, 54, weatherCode);
     char tBuf[12];
     snprintf(tBuf, sizeof(tBuf), "%.0fC", weatherTemp);
-    tftDrawTextCenter(262, 74, tBuf, C_GOLD, C_CARD, 2);
-    tftDrawTextCenter(262, 102, weatherLabel(weatherCode), C_CREAM, C_CARD, 1);
+    tftDrawTextCenter(262, 82, tBuf, C_GOLD, C_CARD, 2);
+    tftDrawTextCenter(262, 106, weatherLabel(weatherCode), C_CREAM, C_CARD, 1);
     String cShort = weatherCity.substring(0, 10);
-    tftDrawTextCenter(262, 114, cShort.c_str(), C_CYAN, C_CARD, 1);
+    tftDrawTextCenter(262, 118, cShort.c_str(), C_CYAN, C_CARD, 1);
   } else {
-    tftDrawTextCenter(262, 58, "WEATHER", C_GRAY, C_CARD, 1);
-    tftDrawTextCenter(262, 74, "WAIT...", C_CYAN, C_CARD, 1);
+    tftDrawTextCenter(262, 66, "WEATHER", C_GRAY, C_CARD, 1);
+    tftDrawTextCenter(262, 82, "WAIT...", C_CYAN, C_CARD, 1);
   }
 }
 
 static void renderClockChannel(bool fullRedraw, const String& ip, bool playing, int volPct, int audioLvl = 0, bool forceBottom = false) {
-  static String lastHm = "", lastSec = "", lastDate = "";
+  static String lastHr = "", lastMn = "", lastSec = "", lastDate = "";
   static int lastVolShown = -1;
   static int lastPlayShown = -1;
+  static int lastKnobShown = -1;
 
   if (fullRedraw) {
-    lastHm = ""; lastSec = ""; lastDate = ""; lastVolShown = -1; lastPlayShown = -1;
+    lastHr = ""; lastMn = ""; lastSec = ""; lastDate = "";
+    lastVolShown = -1; lastPlayShown = -1; lastKnobShown = knobMode;
     tftFillScreen(C_DARK);
-    tftDrawRoundCard(10, 10, 196, 120, 14, C_CARD, C_BORDER);
-    tftDrawGradBar(22, 12, 172, 3);
+    // 顶部极简状态栏
+    tftDrawSakura(18, 12, 4, C_PINK, C_GOLD);
+    tftDrawText(28, 9, "LOVE TV / HIFI", C_CYAN, C_DARK, 1);
+    // 左侧翻页时钟主卡片
+    tftDrawRoundCard(10, 24, 196, 110, 14, C_CARD, C_BORDER);
+    // 两个翻页数字底座
+    tftDrawRoundCard(18, 34, 68, 58, 10, C_CARD2, C_BORDER);
+    tftDrawRoundCard(96, 34, 68, 58, 10, C_CARD2, C_BORDER);
+    tftFillCircle(91, 55, 2, C_ROSE);
+    tftFillCircle(91, 71, 2, C_ROSE);
+    // 右侧秒数小胶囊
+    tftFillRoundRect(170, 38, 28, 22, 6, C_PINK_DK);
+    // 右侧天气卡片 + 顶部右侧状态
     drawClockWeatherCard();
-    tftDrawRoundCard(10, 138, 300, 92, 14, C_CARD2, C_BORDER);
-    tftFillRoundRect(162, 36, 32, 22, 6, C_PINK_DK);
+    // 底部 Hi-Fi 黑胶频谱底座
+    tftDrawRoundCard(10, 142, 300, 88, 14, C_CARD2, C_BORDER);
+    tftDrawVinylStatic(44, 186, 26);
   } else if (forceBottom) {
     lastVolShown = -1; lastPlayShown = -1;
-    tftDrawRoundCard(10, 138, 300, 92, 14, C_CARD2, C_BORDER);
+    tftDrawRoundCard(10, 142, 300, 88, 14, C_CARD2, C_BORDER);
+    tftDrawVinylStatic(44, 186, 26);
+  }
+
+  if (lastKnobShown != knobMode) {
+    lastKnobShown = knobMode;
+    drawClockTopRightStatus();
   }
 
   struct tm ti;
-  char hmBuf[8]   = "--:--";
+  char hrBuf[4]   = "--";
+  char mnBuf[4]   = "--";
   char secBuf[6]  = "--";
   char dateBuf[24]= "SYNCING NTP";
   static const char* WDAYS[7] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
   if (getLocalTime(&ti, 5)) {
-    snprintf(hmBuf,  sizeof(hmBuf),  "%02d:%02d", ti.tm_hour, ti.tm_min);
+    snprintf(hrBuf,  sizeof(hrBuf),  "%02d", ti.tm_hour);
+    snprintf(mnBuf,  sizeof(mnBuf),  "%02d", ti.tm_min);
     snprintf(secBuf, sizeof(secBuf), "%02d", ti.tm_sec);
-    snprintf(dateBuf,sizeof(dateBuf),"%04d-%02d-%02d %s", ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday, WDAYS[ti.tm_wday % 7]);
+    snprintf(dateBuf,sizeof(dateBuf),"%04d-%02d-%02d  %s", ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday, WDAYS[ti.tm_wday % 7]);
   }
 
-  if (lastHm != hmBuf) {
-    lastHm = hmBuf;
-    tftDrawText(22, 32, hmBuf, C_CREAM, C_CARD, 4);
+  if (lastHr != hrBuf) {
+    lastHr = hrBuf;
+    tftDrawTextCenter(52, 48, hrBuf, C_CREAM, C_CARD2, 4);
+    tftFillRect(20, 62, 64, 2, C_CARD); // 复古翻页中缝线
+  }
+  if (lastMn != mnBuf) {
+    lastMn = mnBuf;
+    tftDrawTextCenter(130, 48, mnBuf, C_CREAM, C_CARD2, 4);
+    tftFillRect(98, 62, 64, 2, C_CARD); // 复古翻页中缝线
   }
   if (lastSec != secBuf) {
     lastSec = secBuf;
-    tftDrawText(166, 40, secBuf, C_ROSE, C_PINK_DK, 2);
+    tftDrawTextCenter(184, 43, secBuf, C_ROSE, C_PINK_DK, 2);
   }
   if (lastDate != dateBuf) {
     lastDate = dateBuf;
-    tftDrawText(22, 96, dateBuf, C_CYAN, C_CARD, 1);
+    tftFillRoundRect(20, 102, 176, 22, 8, C_DARK);
+    tftDrawTextCenter(108, 109, dateBuf, C_CYAN, C_DARK, 1);
   }
 
   int pFlag = playing ? 1 : 0;
   if (lastPlayShown != pFlag) {
     lastPlayShown = pFlag;
-    tftFillCircle(28, 156, 5, playing ? C_MINT : C_DIM);
-    tftDrawText(40, 150, playing ? "ON AIR · PLAYING" : "K0: PLAY MUSIC  ", playing ? C_CREAM : C_GRAY, C_CARD2, 1);
+    tftFillCircle(90, 156, 4, playing ? C_MINT : C_DIM);
+    tftDrawText(100, 152, playing ? "ON AIR - PLAYING" : "K0: PLAY MUSIC  ", playing ? C_CREAM : C_GRAY, C_CARD2, 1);
   }
   if (lastVolShown != volPct) {
     lastVolShown = volPct;
     char vTag[12];
     snprintf(vTag, sizeof(vTag), "VOL %3d%%", volPct);
-    tftDrawText(246, 150, vTag, C_ROSE, C_CARD2, 1);
+    tftDrawText(246, 152, vTag, C_ROSE, C_CARD2, 1);
   }
   drawAudioVisualizer(playing, audioLvl);
 }
 
-// -------------------- CH 4: 浪漫星空 + 无闪烁呼吸大爱心 --------------------
+// -------------------- CH 4: 樱花咖啡馆 · 黑胶唱片 + 热拿铁氛围屏 --------------------
 static void renderFireworkFrame(bool reset) {
-  static int sx[12] = {24, 62, 108, 212, 258, 294, 42, 86, 236, 276, 148, 178};
-  static int sy[12] = {26, 54, 30,  28,  52,  34,  156,184,158, 182, 22,  24};
-  static int hx[4]  = {44, 92, 228, 274};
-  static int hy[4]  = {170,130,150, 110};
-  static uint8_t beat = 0;
-  static int lastHeartS = -1;
+  static int px[5] = {174, 206, 268, 294, 232};
+  static int py[5] = {44,  68,  48,  86,  54};
+  static uint8_t frame = 0;
 
   if (reset) {
     tftFillScreen(C_DARK);
-    tftDrawRoundCard(10, 10, 300, 220, 16, C_DARK, C_BORDER);
-    tftDrawRoundCard(42, 182, 236, 32, 12, C_CARD, C_PINK_DK);
-    tftDrawTextCenter(160, 192, "YOU ARE MY SPECIAL", C_CREAM, C_CARD, 2);
-    beat = 0;
-    lastHeartS = -1;
+    tftDrawRoundCard(10, 10, 300, 220, 16, C_CARD, C_BORDER);
+    // 顶部法式咖啡馆粉白条纹遮阳篷
+    for (int i = 0; i < 12; i++) {
+      int ax = 20 + i * 23;
+      uint16_t ac = (i % 2 == 0) ? C_PINK : C_PINK_DK;
+      tftFillRect(ax, 12, 23, 12, ac);
+      tftFillCircle(ax + 11, 24, 6, ac);
+    }
+    // 左侧大号复古黑胶唱机
+    tftDrawRoundCard(24, 44, 134, 134, 16, C_CARD2, C_BORDER);
+    tftDrawVinylStatic(91, 111, 52);
+    // 右侧拿铁咖啡杯与温馨桌面
+    tftDrawCoffeeCup(234, 132, 0, C_CARD);
+    tftFillRoundRect(184, 162, 100, 14, 6, C_PINK_DK);
+    tftDrawTextCenter(234, 165, "LATTE TIME", C_ROSE, C_PINK_DK, 1);
+    // 底部咖啡馆铭牌
+    tftDrawRoundCard(24, 188, 272, 30, 12, C_CARD2, C_BORDER);
+    tftDrawSakura(42, 203, 5, C_PINK, C_GOLD);
+    tftDrawSakura(278, 203, 5, C_PINK, C_GOLD);
+    tftDrawTextCenter(160, 196, "SAKURA CAFE", C_CREAM, C_CARD2, 2);
+    frame = 0;
   }
 
-  for (int i = 0; i < 12; i++) {
-    uint16_t sc = ((beat + i) % 4 == 0) ? C_GOLD : (((beat + i) % 4 == 2) ? C_CYAN : C_DIM);
-    tftFillRect(sx[i], sy[i], 3, 3, sc);
+  frame++;
+  // 1) 黑胶唱片顺滑旋转高光 (零闪烁)
+  tftUpdateVinylSpin(91, 111, 52, frame);
+
+  // 2) 拿铁蒸汽轻柔摇曳
+  if (frame % 2 == 0) {
+    tftDrawCoffeeSteam(234, 116, frame / 2, C_CARD);
   }
 
-  for (int i = 0; i < 4; i++) {
-    tftDrawHeart(hx[i], hy[i], 2, C_DARK, false);
-    hy[i] -= 4;
-    if (hy[i] < 38) hy[i] = 166;
-    tftDrawHeart(hx[i], hy[i], 2, (i % 2 == 0) ? C_PINK : C_CYAN, false);
+  // 3) 右上角轻盈飘落的樱花瓣 (非爱心)
+  for (int i = 0; i < 5; i++) {
+    tftFillRect(px[i], py[i], 5, 4, C_CARD);
+    py[i] += 3;
+    px[i] += ((frame + i) % 3 == 0) ? -1 : 1;
+    if (py[i] > 94) { py[i] = 36; px[i] = 172 + ((i * 29 + frame * 7) % 120); }
+    if (px[i] < 168) px[i] = 292;
+    if (px[i] > 294) px[i] = 170;
+    tftFillRect(px[i], py[i], 5, 4, (i % 2 == 0) ? C_PINK : C_PINK_DK);
   }
-
-  // 仅在心跳尺寸变化时才重绘中央大爱心，彻底消除闪烁！
-  static const int SIZES[8] = {6, 6, 7, 6, 7, 6, 6, 6};
-  int curS = SIZES[(beat / 2) % 8];
-  if (curS != lastHeartS) {
-    if (curS < lastHeartS) tftFillCircle(160, 102, 46, C_DARK);
-    lastHeartS = curS;
-    tftFillCircle(160, 102, curS * 6, C_PINK_DK);
-    tftDrawHeart(160, 102, curS, C_ROSE, true);
-  }
-  beat++;
 }
