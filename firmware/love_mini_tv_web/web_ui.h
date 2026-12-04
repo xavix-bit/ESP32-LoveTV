@@ -417,18 +417,24 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
-      <!-- Wi-Fi 网络电台 / 在线 MP3 直链 -->
+      <!-- Wi-Fi 网络电台 / 全球免费电台搜索 -->
       <div class="card" style="margin-bottom:14px">
-        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>Wi-Fi 网络电台 & 在线 MP3</h3><span class="muted">不占闪存，连网无限听</span></div>
+        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-wifi"/></svg>Wi-Fi 网络电台 & 在线搜索</h3><span class="muted">128KB PSRAM 大缓冲防卡顿</span></div>
         <div class="row" style="margin-bottom:10px">
-          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/groovesalad-128-mp3','Groove Salad 轻电音')">Groove Salad 氛围</button>
-          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/lush-128-mp3','Lush 慵懒女声')">Lush 慵懒女声</button>
-          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/illstreet-128-mp3','Illinois 复古爵士')">复古爵士电台</button>
-          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/dronezone-128-mp3','Drone Zone 助眠白噪')">深夜助眠氛围</button>
+          <button class="btn sec" onclick="searchRadio('chinese')">华语流行</button>
+          <button class="btn sec" onclick="searchRadio('lofi')">Lo-Fi 助学</button>
+          <button class="btn sec" onclick="searchRadio('jazz')">复古爵士</button>
+          <button class="btn sec" onclick="searchRadio('piano')">治愈钢琴</button>
+          <button class="btn sec" onclick="playRadio('http://ice1.somafm.com/groovesalad-128-mp3','Groove Salad 氛围')">Groove Salad</button>
         </div>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="radioQ" style="flex:1" placeholder="搜全球免费 MP3 电台（如 chinese / pop / lofi / anime）" onkeydown="if(event.key==='Enter')searchRadio()">
+          <button class="btn" onclick="searchRadio()">搜电台</button>
+        </div>
+        <div id="radioRes" style="max-height:200px;overflow-y:auto;margin-bottom:8px"></div>
         <div class="row">
-          <input type="text" id="radioUrl" style="flex:1" placeholder="粘贴任意网络电台或在线 .mp3 直链 (http/https)">
-          <button class="btn" onclick="playCustomRadio()"><svg class="ic"><use href="#i-play"/></svg>播放电台</button>
+          <input type="text" id="radioUrl" style="flex:1" placeholder="或粘贴任意自定义 http/https MP3 电台直链">
+          <button class="btn sec" onclick="playCustomRadio()"><svg class="ic"><use href="#i-play"/></svg>播直链</button>
         </div>
       </div>
 
@@ -723,6 +729,21 @@ function playCustomRadio(){
   const u=$('radioUrl').value.trim();
   if(!u.startsWith('http')) return toast('请输入以 http:// 或 https:// 开头的电台/MP3 链接');
   playRadio(u,'自定义网络电台');
+}
+async function searchRadio(preset){
+  const q=(preset||$('radioQ').value).trim(); if(!q) return toast('请输入关键词');
+  $('radioQ').value=q;
+  $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">正在搜索全球 MP3 电台...</div>';
+  try{
+    const url=`https://de1.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q)}&codec=MP3&bitrateMax=128&limit=12&order=clickcount&reverse=true&hidebroken=true`;
+    const list=await (await fetch(url)).json();
+    const mp3s=list.filter(s=>s.url_resolved && s.url_resolved.startsWith('http'));
+    $('radioRes').innerHTML=mp3s.length?mp3s.map(s=>`
+      <div class="item">
+        <span class="name"><svg class="ic ic-pri"><use href="#i-wifi"/></svg>${esc(s.name)} <span class="muted">(${s.bitrate||128}k)</span></span>
+        <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="playRadio('${esc(s.url_resolved)}','${esc(s.name.slice(0,18))}')">播放</button>
+      </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到匹配 MP3 电台，换个英文关键词试试</div>';
+  }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接超时，请稍后再试</div>'; }
 }
 async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
 async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }

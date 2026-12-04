@@ -32,7 +32,7 @@
 const int SPK_LRCLK = 15;
 const int SPK_BCLK  = 16;
 const int SPK_DIN   = 17;
-const char* FW_VER  = "v1.4.0";
+const char* FW_VER  = "v1.4.1";
 
 String pendingCloudOtaUrl = "";
 String cachedMusicJson    = "[]";
@@ -352,7 +352,7 @@ void playTestBeep() {
   i2s.write((uint8_t*)b, sizeof(b));
 }
 
-// -------------------- 播放 Wi-Fi 网络电台 / 在线 MP3 流 --------------------
+// -------------------- 播放 Wi-Fi 网络电台 (128KB PSRAM 抗抖动大缓冲 + 静音防抽风) --------------------
 void playRadioStream(const String& url) {
   if (WiFi.status() != WL_CONNECTED) return;
   mp3dec_init(&mp3d);
@@ -379,11 +379,49 @@ void playRadioStream(const String& url) {
     return;
   }
 
-  WiFiClient* stream = http.getStreamPtr();
-  size_t bufFill = 0;
-  uint32_t lastDataMs = millis();
+  // 优先使用 128KB PSRAM 环形大缓冲 (可抗 8 秒跨境网络抖动!)
+  const size_t RING_CAP = psramFound() ? (128 * 1024) : 16384;
+  uint8_t* ring = psramFound() ? (uint8_t*)ps_malloc(RING_CAP) : nullptr;
+  bool ownRing = (ring != nullptr);
+  if (!ring) ring = mp3InBuf;
 
+  WiFiClient* stream = http.getStreamPtr();
+  size_t rHead = 0, rTail = 0, rCount = 0;
+  uint32_t lastDataMs = millis();
+  bool buffering = true;
+  const size_t PREBUF_BYTES = ownRing ? 24576 : 6144; // 先攒满 24KB 再开声，丝滑不抽风
+
+  auto pushFromNet = [&]() {
+    int avail = stream->available();
+    while (avail > 0 && rCount < RING_CAP - 512) {
+      size_t spaceEnd = RING_CAP - rHead;
+      size_t toRead = min((size_t)avail, min(spaceEnd, RING_CAP - rCount));
+      toRead = min(toRead, (size_t)4096);
+      size_t r = stream->readBytes(ring + rHead, toRead);
+      if (r == 0) break;
+      rHead = (rHead + r) % RING_CAP;
+      rCount += r;
+      avail -= r;
+      lastDataMs = millis();
+    }
+  };
+
+  auto peekLinear = [&](uint8_t* dst, size_t n) {
+    size_t p1 = min(n, RING_CAP - rTail);
+    memcpy(dst, ring + rTail, p1);
+    if (n > p1) memcpy(dst + p1, ring, n - p1);
+  };
+
+  auto consumeRing = [&](size_t n) {
+    n = min(n, rCount);
+    rTail = (rTail + n) % RING_CAP;
+    rCount -= n;
+  };
+
+  uint8_t frameWin[4096];
   while (!stopReq && !hasNewPlayReq()) {
+    pushFromNet();
+
     if (isPaused) {
       memset(monoOut, 0, 512 * sizeof(int16_t));
       i2s.write((uint8_t*)monoOut, 512 * sizeof(int16_t));
@@ -392,32 +430,36 @@ void playRadioStream(const String& url) {
       continue;
     }
 
-    int avail = stream->available();
-    if (avail > 0 && bufFill < sizeof(mp3InBuf) - 512) {
-      size_t toRead = min((size_t)avail, sizeof(mp3InBuf) - bufFill);
-      size_t r = stream->readBytes(mp3InBuf + bufFill, toRead);
-      if (r > 0) { bufFill += r; lastDataMs = millis(); }
-    } else if (avail <= 0) {
-      if (!http.connected() && bufFill < 1024) break;
+    if (buffering) {
+      // 缓冲期间输出静音，彻底消除喇叭“抽风”杂音！
+      memset(monoOut, 0, 256 * sizeof(int16_t));
+      if (currentSampleRate != 0) i2s.write((uint8_t*)monoOut, 256 * sizeof(int16_t));
+      audioLevel = 0;
+      if (rCount >= PREBUF_BYTES) { buffering = false; continue; }
+      if (!http.connected() && rCount < 2048) break;
       if (millis() - lastDataMs > 12000) break;
-      vTaskDelay(pdMS_TO_TICKS(8));
-      if (bufFill < 2048) continue;
-    }
-
-    if (bufFill < 1536) {
-      vTaskDelay(pdMS_TO_TICKS(5));
+      vTaskDelay(pdMS_TO_TICKS(15));
       continue;
     }
 
+    if (rCount < 2048) {
+      if (!http.connected()) break;
+      buffering = true;
+      continue;
+    }
+
+    size_t winLen = min((size_t)sizeof(frameWin), rCount);
+    peekLinear(frameWin, winLen);
+
     mp3dec_frame_info_t info;
-    int samples = mp3dec_decode_frame(&mp3d, mp3InBuf, bufFill, pcmBuf, &info);
+    int samples = mp3dec_decode_frame(&mp3d, frameWin, (int)winLen, pcmBuf, &info);
     if (info.frame_bytes > 0) {
-      bufFill -= info.frame_bytes;
-      if (bufFill > 0) memmove(mp3InBuf, mp3InBuf + info.frame_bytes, bufFill);
+      consumeRing(info.frame_bytes);
     } else {
-      // 丢弃无效同步字节继续找帧头
-      bufFill = (bufFill > 256) ? (bufFill - 256) : 0;
-      if (bufFill > 0) memmove(mp3InBuf, mp3InBuf + 256, bufFill);
+      // 精准查找下一个 MP3 帧同步头 0xFF 0xE0
+      size_t skip = 1;
+      while (skip + 1 < winLen && !(frameWin[skip] == 0xFF && (frameWin[skip + 1] & 0xE0) == 0xE0)) skip++;
+      consumeRing(skip);
       continue;
     }
 
@@ -443,6 +485,7 @@ void playRadioStream(const String& url) {
     }
   }
 
+  if (ownRing) free(ring);
   http.end();
 }
 
@@ -1116,7 +1159,7 @@ void setup() {
   tftInit();
   tvControlsInit();
   applyBacklight();
-  tftDrawText(64, 108, "LOVE TV v1.4.0", C_PINK, C_DARK, 2);
+  tftDrawText(64, 108, "LOVE TV v1.4.1", C_PINK, C_DARK, 2);
 
   xTaskCreatePinnedToCore(audioTask, "audioTask", 24576, NULL, 4, NULL, 1);
 
