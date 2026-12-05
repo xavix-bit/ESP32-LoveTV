@@ -201,8 +201,15 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(15,18,24,.45);backdrop-filter:blur(6px);z-index:99;align-items:center;justify-content:center;padding:16px}
 .modal-bg.open{display:flex}
-.modal{background:var(--glass-hv);backdrop-filter:blur(20px);border:1px solid var(--glass-bd);border-radius:20px;max-width:500px;width:100%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
-.modal ul{padding-left:18px;font-size:13px;line-height:1.85;color:var(--ink);margin:8px 0 0}
+.modal{background:var(--glass-hv);backdrop-filter:blur(20px);border:1px solid var(--glass-bd);border-radius:20px;max-width:560px;width:100%;max-height:84vh;overflow-y:auto;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.22)}
+.modal ul{padding-left:18px;font-size:13px;line-height:1.8;color:var(--ink);margin:6px 0 0}
+.guide-sec{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+.guide-sec:first-of-type{margin-top:8px;padding-top:0;border-top:none}
+.guide-sec h4{font-size:13px;font-weight:700;color:var(--pri-vivid);margin:0 0 6px;display:flex;align-items:center;gap:6px}
+.guide-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
+.guide-chip{background:var(--pri-soft);border:1px solid var(--glass-bd);border-radius:10px;padding:7px 9px;font-size:12px;line-height:1.5}
+.guide-chip b{color:var(--pri-vivid);display:block;font-size:12px;margin-bottom:1px}
+@media(max-width:520px){.guide-grid{grid-template-columns:1fr}}
 .toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(17,24,28,.9);color:#fff;padding:9px 18px;border-radius:var(--r-full);font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:120}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
@@ -739,13 +746,49 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 <!-- 教程弹窗 -->
 <div class="modal-bg" id="guideModal" onclick="if(event.target===this)openGuide(false)">
   <div class="modal">
-    <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-book"/></svg>复古小电视 · 快速上手</h3><button class="btn sec" style="padding:5px 8px" onclick="openGuide(false)"><svg class="ic"><use href="#i-close"/></svg></button></div>
-    <ul>
-      <li><b>大旋钮（EC11）</b>：<b>短按一下</b>顺次切换 5 档（<b>切台 → 翻相册 → 音量 → 亮度 → 切歌</b>）；切歌档左右拧切上下首、<b>双击</b>切「列表/单曲/随机/单次」循环；任意档<b>按住拧</b>快调音量。</li>
-      <li><b>独立黑键（K0）</b>：单击 播放/暂停；<b>双击</b> 切下一首歌；<b>长按 1 秒</b> 一键息屏/亮屏。</li>
-      <li><b>拍立得情话卡片</b>：在「相册与情话卡」输入任意中文，选模板一键生成高清 320×240 卡片推送到电视。</li>
-      <li><b>云端 OTA 升级</b>：连上家里 Wi-Fi 后，点「检查云端更新」即可隔空自动拉取最新固件，屏幕实时显示下载进度条。</li>
-    </ul>
+    <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-book"/></svg>LoveTV 完整使用说明</h3><button class="btn sec" style="padding:5px 8px" onclick="openGuide(false)"><svg class="ic"><use href="#i-close"/></svg></button></div>
+
+    <div class="guide-sec">
+      <h4><svg class="ic ic-pri"><use href="#i-tv"/></svg>一、六大频道一览（CH 01 ~ CH 06）</h4>
+      <div class="guide-grid">
+        <div class="guide-chip"><b>CH 01 · 专属相册</b>轮播合照与拍立得中文情话卡，支持自定义间隔与转场特效</div>
+        <div class="guide-chip"><b>CH 02 · 恋爱纪念日</b>自动统计相爱天数、周数、年数与下一个百天里程碑</div>
+        <div class="guide-chip"><b>CH 03 · 时钟天气音乐</b>大号翻页时钟、实时天气、黑胶唱片与跳动音频频谱</div>
+        <div class="guide-chip"><b>CH 04 · 樱花咖啡馆</b>治愈系动态樱花雨与温热咖啡杯桌面摆件画面</div>
+        <div class="guide-chip"><b>CH 05 · 待办手账</b>中文 To-Do 清单，网页新增或勾选后自动同步到屏幕</div>
+        <div class="guide-chip"><b>CH 06 · 咖啡馆番茄钟</b>大号翻页倒计时，支持自定义时长与结束提示音</div>
+      </div>
+    </div>
+
+    <div class="guide-sec">
+      <h4><svg class="ic ic-pri"><use href="#i-knob"/></svg>二、机身实体按键（免开网页也能操控）</h4>
+      <ul>
+        <li><b>大旋钮短按</b>：顺次切换 5 档模式（<b>CH 切台 → PIC 翻相册/调番茄 → VOL 音量 → BRI 亮度 → SONG 切歌</b>）。</li>
+        <li><b>大旋钮左右拧</b>：调节当前档位；<b>任意档位按住旋钮拧</b>可直接快调音量。</li>
+        <li><b>大旋钮双击</b>：在 <b>CH 06 番茄钟</b>直接开始/暂停（切到 <b>PIC</b> 档且暂停时拧旋钮，可按 <b>±5 分钟</b> 调 5~60 分）；在 <b>SONG 档</b>切循环模式（列表/单曲/随机/单次）；在 <b>CH 01 相册</b>切下一张。</li>
+        <li><b>独立黑键（K0）</b>：<b>单击</b> 播放/暂停音乐；<b>双击</b> 切下一首；<b>长按 1 秒</b> 一键息屏休眠 / 点亮屏幕。</li>
+      </ul>
+    </div>
+
+    <div class="guide-sec">
+      <h4><svg class="ic ic-pri"><use href="#i-music"/></svg>三、网页控制台实用功能</h4>
+      <ul>
+        <li><b>1:1 实时同屏预览</b>：在「概览」页可随时查看小电视当前画面，调完相册、待办或番茄钟一眼确认效果。</li>
+        <li><b>音乐电台与 DSP 音效</b>：支持上传本地 MP3、云端搜歌与网络电台；内置 4 档实时音效（<b>原声 / 暖音人声 / 复古电台 / 饱满低音</b>）。</li>
+        <li><b>床头氛围夜灯</b>：4 档切换（<b>关闭 / 暖黄夜灯 / 樱花粉氛围 / 亮白手电</b>），开机默认关闭不刺眼。</li>
+        <li><b>夜间护眼与亮度记忆</b>：开启「夜间自动降亮」后，23:00–07:00 自动降至柔和亮度；若你手动调亮，重启/升级也会记住，次日白天自动恢复护眼。</li>
+        <li><b>拍立得情话卡 & 待办手账</b>：输入任意中文即可在本地渲染高清 320×240 卡片推送到电视，无需联网字体。</li>
+      </ul>
+    </div>
+
+    <div class="guide-sec">
+      <h4><svg class="ic ic-pri"><use href="#i-wifi"/></svg>四、联网访问与云端 OTA 升级</h4>
+      <ul>
+        <li><b>日常打开</b>：连上同一个 Wi-Fi 后，手机/电脑浏览器访问 <b>http://lovetv.local</b>（或开机显示的局域网 IP）。</li>
+        <li><b>更换 Wi-Fi</b>：找不到已保存网络时会自动开启热点 <b>LoveTV-Setup</b>，连接后访问 <b>http://192.168.4.1</b> 重新配网。</li>
+        <li><b>一键云端升级</b>：在「设置」页点「检查云端更新」即可隔空拉取最新固件，屏幕实时显示下载进度，升级后相册、音乐与设置全部保留。</li>
+      </ul>
+    </div>
   </div>
 </div>
 
