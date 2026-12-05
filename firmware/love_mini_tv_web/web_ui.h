@@ -389,6 +389,15 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="btn sec" onclick="toggleSleep()"><svg class="ic"><use href="#i-power"/></svg>息屏/亮屏</button>
           </div>
         </div>
+        <div class="row" style="margin-top:10px">
+          <span class="muted row" style="gap:5px"><svg class="ic"><use href="#i-sun"/></svg>夜灯</span>
+          <div class="seg-tabs" id="lampTabs">
+            <button class="seg-tab active" data-l="0" onclick="setLamp(0)">关闭</button>
+            <button class="seg-tab" data-l="1" onclick="setLamp(1)">暖黄夜灯</button>
+            <button class="seg-tab" data-l="2" onclick="setLamp(2)">樱花粉</button>
+            <button class="seg-tab" data-l="3" onclick="setLamp(3)">亮白手电</button>
+          </div>
+        </div>
       </div>
 
       <div class="card quote-card">
@@ -783,6 +792,7 @@ async function refresh(){
     if(document.activeElement!==$('volRange')){ $('volRange').value=d.vol; $('volTxt').textContent=d.vol+'%'; }
     document.querySelectorAll('#modeTabs .seg-tab').forEach(b=>b.classList.toggle('active',b.dataset.m===(d.playMode||'seq')));
     document.querySelectorAll('#eqTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.e)===(d.eqMode??1)));
+    document.querySelectorAll('#lampTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.l)===(d.lampMode||0)));
 
     if(document.activeElement!==$('briRange')){ $('briRange').value=d.brightness||85; $('briTxt').textContent=(d.brightness||85)+'%'; }
     $('swNight').checked=!!d.nightMode;
@@ -999,6 +1009,7 @@ async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); 
 async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }
 async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }
 async function setEq(m){ await fetch('/api/eq?m='+m); toast('音效已切换：'+['原声','暖音人声','复古电台','饱满低音'][m]); refresh(); setTimeout(snapScreen,350); }
+async function setLamp(m){ await fetch('/api/lamp?m='+m); toast('夜灯：'+['已关闭','暖黄夜灯','樱花粉氛围','亮白手电'][m]); refresh(); }
 async function toggleSleep(){
   const next=lastState.screenOff?0:1;
   await fetch(`/api/display?off=${next}`);

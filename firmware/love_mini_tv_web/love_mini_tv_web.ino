@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.2.1";
+const char* FW_VER = "v2.3.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -45,6 +45,15 @@ AudioEngine       audioEngine;
 String   pendingCloudOtaUrl = "";
 uint32_t lastWeatherMs      = 0;
 bool     weatherFetchReq    = false;
+int      lampMode           = 0; // 0=关 1=暖黄夜灯 2=樱花粉 3=亮白手电
+
+void applyLampMode(int m) {
+  lampMode = constrain(m, 0, 3);
+  if      (lampMode == 1) rgbLedWrite(48, 255, 150, 50);  // 暖黄小夜灯
+  else if (lampMode == 2) rgbLedWrite(48, 255, 60, 130);  // 樱花粉氛围
+  else if (lampMode == 3) rgbLedWrite(48, 255, 255, 255); // 亮白手电筒
+  else                    rgbLedWrite(48, 0, 0, 0);       // 关闭
+}
 
 File     uploadFile;
 String   uploadMusicTitle   = "";
@@ -192,6 +201,7 @@ void setupWebRoutes() {
     json += "\"trackTitle\":\"" + String(MediaLibrary::jsonEscape(tTitle).c_str()) + "\",";
     json += "\"vol\":" + String(s.volPercent) + ",";
     json += "\"eqMode\":" + String(audioEngine.eqMode()) + ",";
+    json += "\"lampMode\":" + String(lampMode) + ",";
     json += "\"playMode\":\"" + String(s.playMode.c_str()) + "\",";
     json += "\"channel\":" + String(s.channel) + ",";
     json += "\"knobMode\":" + String(s.knobMode) + ",";
@@ -302,6 +312,15 @@ void setupWebRoutes() {
     kvStore.putInt("eqMode", m);
     static const char* EQL[4] = {"EQ: FLAT", "EQ: VOCAL", "EQ: RETRO", "EQ: BASS"};
     controller.showTransientOsd(EQL[m], clockPort.nowMs(), 1800);
+    if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/lamp", HTTP_GET, []() {
+    int m = constrain(server.arg("m").toInt(), 0, 3);
+    applyLampMode(m);
+    static const char* LL[4] = {"LAMP: OFF", "LAMP: WARM", "LAMP: PINK", "LAMP: WHITE"};
+    controller.showTransientOsd(LL[m], clockPort.nowMs(), 1600);
     if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
     server.send(200, "text/plain", "OK");
   });
@@ -551,6 +570,7 @@ void tvLoopTick() {
 
 void setup() {
   Serial0.begin(115200);
+  applyLampMode(0); // 开机默认关闭 GPIO48 RGB 彩灯，告别随机刺眼白光
   delay(350);
 
   kvStore.begin("lovetv");
