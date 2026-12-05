@@ -86,8 +86,8 @@ public:
       lastHr_.clear(); lastMn_.clear(); lastSec_.clear(); lastDate_.clear();
       lastVolShown_ = -1; lastPlayShown_ = -1; lastKnobShown_ = s.knobMode;
       gfx_.fillScreen(C_DARK);
-      gfx_.drawSakura(18, 12, 4, C_PINK, C_GOLD);
-      gfx_.drawText(28, 9, "LOVE TV / HIFI", C_CYAN, C_DARK, 1);
+      gfx_.fillRoundRect(12, 8, 4, 10, 2, C_PINK);
+      gfx_.drawText(22, 9, "LOVE TV / HIFI", C_CYAN, C_DARK, 1);
       gfx_.drawRoundCard(10, 24, 196, 110, 14, C_CARD, C_BORDER);
       gfx_.drawRoundCard(18, 34, 68, 58, 10, C_CARD2, C_BORDER);
       gfx_.drawRoundCard(96, 34, 68, 58, 10, C_CARD2, C_BORDER);
@@ -210,15 +210,15 @@ public:
   void restoreCafeBottom() {
     gfx_.fillRect(14, 184, 292, 44, C_CARD);
     gfx_.drawRoundCard(24, 188, 272, 30, 12, C_CARD2, C_BORDER);
-    gfx_.drawSakura(42, 203, 5, C_PINK, C_GOLD);
-    gfx_.drawSakura(278, 203, 5, C_PINK, C_GOLD);
+    gfx_.fillRect(42, 202, 20, 2, C_PINK);
+    gfx_.fillRect(258, 202, 20, 2, C_PINK);
     gfx_.drawTextCenter(160, 196, "SAKURA CAFE", C_CREAM, C_CARD2, 2);
   }
 
   void restorePomoBottom(const TvSnapshot& s) {
     gfx_.fillRect(16, 182, 288, 44, C_CARD);
     lastPomoRun_ = -1;
-    gfx_.drawTextCenter(160, 206, "DBL-CLICK KNOB: START / PAUSE", C_GRAY, C_CARD, 1);
+    gfx_.drawTextCenter(160, 206, "DBL-CLICK: START/PAUSE | PIC: MIN", C_GRAY, C_CARD, 1);
     renderPomodoroChannel(s, false);
   }
 
@@ -238,8 +238,8 @@ public:
       gfx_.fillRoundRect(184, 162, 100, 14, 6, C_PINK_DK);
       gfx_.drawTextCenter(234, 165, "LATTE TIME", C_ROSE, C_PINK_DK, 1);
       gfx_.drawRoundCard(24, 188, 272, 30, 12, C_CARD2, C_BORDER);
-      gfx_.drawSakura(42, 203, 5, C_PINK, C_GOLD);
-      gfx_.drawSakura(278, 203, 5, C_PINK, C_GOLD);
+      gfx_.fillRect(42, 202, 20, 2, C_PINK);
+      gfx_.fillRect(258, 202, 20, 2, C_PINK);
       gfx_.drawTextCenter(160, 196, "SAKURA CAFE", C_CREAM, C_CARD2, 2);
       cafeFrame_ = 0;
     }
@@ -314,8 +314,6 @@ private:
     gfx_.fillScreen(C_DARK);
     gfx_.drawRoundCard(14, 14, 292, 212, 16, C_CARD, C_BORDER);
     gfx_.drawGradBar(28, 16, 264, 4);
-    gfx_.drawSakura(36, 38, 7, C_PINK_DK, C_GOLD);
-    gfx_.drawSakura(284, 38, 7, C_PINK_DK, C_GOLD);
     gfx_.drawCameraIcon(160, 92);
     gfx_.drawTextCenter(160, 142, "POLAROID ALBUM", C_CREAM, C_CARD, 2);
     gfx_.drawTextCenter(160, 174, "UPLOAD AT LOVETV.LOCAL", C_CYAN, C_CARD, 2);
@@ -327,8 +325,8 @@ private:
     gfx_.drawRoundCard(12, 12, 296, 216, 16, C_CARD, C_BORDER);
     gfx_.fillRoundRect(13, 13, 294, 34, 14, C_PINK);
     gfx_.fillRect(13, 32, 294, 15, C_PINK);
-    gfx_.drawSakura(32, 30, 5, C_WHITE, C_GOLD);
-    gfx_.drawText(46, 23, "CAFE TO-DO LIST", C_WHITE, C_PINK, 2);
+    gfx_.fillRoundRect(24, 23, 4, 14, 2, C_WHITE);
+    gfx_.drawText(36, 23, "CAFE TO-DO LIST", C_WHITE, C_PINK, 2);
     gfx_.fillRoundRect(246, 22, 50, 16, 6, C_PINK_DK);
     gfx_.drawTextCenter(271, 26, "CH 05", C_ROSE, C_PINK_DK, 1);
 
@@ -345,24 +343,16 @@ public:
   void renderPomodoroChannel(const TvSnapshot& s, bool fullRedraw) {
     if (fullRedraw) {
       lastPomoMin_ = -1; lastPomoSec_ = -1; lastPomoRun_ = -1; lastPomoPct_ = -1;
+      lastPomoBreak_ = -1; lastPomoDone_ = -1;
       gfx_.fillScreen(C_DARK);
       // 顶部状态栏
-      gfx_.drawSakura(18, 12, 4, C_PINK, C_GOLD);
-      gfx_.drawText(28, 9, "POMODORO / CAFE", C_CYAN, C_DARK, 1);
-      char dBuf[24];
-      snprintf(dBuf, sizeof(dBuf), "DONE: %d", s.pomoCompleted);
-      gfx_.fillRoundRect(184, 5, 66, 15, 6, C_CARD2);
-      gfx_.drawTextCenter(217, 9, dBuf, C_CREAM, C_CARD2, 1);
+      gfx_.fillRoundRect(12, 8, 4, 10, 2, C_PINK);
+      gfx_.drawText(22, 9, "POMODORO / CAFE", C_CYAN, C_DARK, 1);
       gfx_.fillRoundRect(256, 5, 52, 15, 6, C_PINK_DK);
       gfx_.drawTextCenter(282, 9, "CH 06", C_ROSE, C_PINK_DK, 1);
 
       // 主卡片
       gfx_.drawRoundCard(12, 26, 296, 202, 16, C_CARD, C_BORDER);
-      // 模式胶囊 (专注 / 休息)
-      uint16_t pillBg = s.pomoBreak ? C_CARD2 : C_PINK_DK;
-      uint16_t pillFg = s.pomoBreak ? C_GOLD  : C_ROSE;
-      gfx_.fillRoundRect(92, 38, 136, 22, 10, pillBg);
-      gfx_.drawTextCenter(160, 45, s.pomoBreak ? "BREAK TIME" : "FOCUS TIME", pillFg, pillBg, 1);
 
       // 中央大号翻页倒计时双格
       gfx_.drawRoundCard(36, 70, 108, 76, 12, C_CARD2, C_BORDER);
@@ -372,7 +362,25 @@ public:
 
       // 底部进度条底槽 + 提示
       gfx_.fillRoundRect(28, 164, 264, 12, 6, C_DIM);
-      gfx_.drawTextCenter(160, 206, "DBL-CLICK KNOB: START / PAUSE", C_GRAY, C_CARD, 1);
+      gfx_.drawTextCenter(160, 206, "DBL-CLICK: START/PAUSE | PIC: MIN", C_GRAY, C_CARD, 1);
+    }
+
+    if (s.pomoCompleted != lastPomoDone_) {
+      lastPomoDone_ = s.pomoCompleted;
+      char dBuf[24];
+      snprintf(dBuf, sizeof(dBuf), "DONE: %d", s.pomoCompleted);
+      gfx_.fillRoundRect(184, 5, 66, 15, 6, C_CARD2);
+      gfx_.drawTextCenter(217, 9, dBuf, C_CREAM, C_CARD2, 1);
+    }
+
+    int brkFlag = s.pomoBreak ? 1 : 0;
+    if (brkFlag != lastPomoBreak_) {
+      lastPomoBreak_ = brkFlag;
+      lastPomoPct_ = -1;
+      uint16_t pillBg = s.pomoBreak ? C_CARD2 : C_PINK_DK;
+      uint16_t pillFg = s.pomoBreak ? C_GOLD  : C_ROSE;
+      gfx_.fillRoundRect(92, 38, 136, 22, 10, pillBg);
+      gfx_.drawTextCenter(160, 45, s.pomoBreak ? "BREAK TIME" : "FOCUS TIME", pillFg, pillBg, 1);
     }
 
     int rem = s.pomoRemainSec < 0 ? 0 : s.pomoRemainSec;
@@ -422,8 +430,8 @@ private:
     if (milePct < 1) milePct = 1;
 
     gfx_.fillScreen(C_DARK);
-    gfx_.drawSakura(20, 14, 5, C_PINK, C_GOLD);
-    gfx_.drawText(32, 10, "CALENDAR / CAFE EDITION", C_CYAN, C_DARK, 1);
+    gfx_.fillRoundRect(14, 9, 4, 10, 2, C_PINK);
+    gfx_.drawText(24, 10, "CALENDAR / CAFE EDITION", C_CYAN, C_DARK, 1);
     gfx_.fillRoundRect(246, 6, 62, 16, 6, C_PINK_DK);
     gfx_.drawTextCenter(277, 10, "CH 02", C_ROSE, C_PINK_DK, 1);
 
@@ -465,8 +473,8 @@ private:
     gfx_.drawRoundCard(12, 184, 296, 44, 12, C_CARD2, C_BORDER);
     gfx_.fillCircle(12, 206, 7, C_DARK);
     gfx_.fillCircle(308, 206, 7, C_DARK);
-    gfx_.drawSakura(38, 206, 6, C_PINK, C_GOLD);
-    gfx_.drawSakura(282, 206, 6, C_PINK, C_GOLD);
+    gfx_.fillRect(30, 205, 16, 2, C_PINK);
+    gfx_.fillRect(274, 205, 16, 2, C_PINK);
     char subBuf[48];
     snprintf(subBuf, sizeof(subBuf), "SINCE %s", s.loveDate.c_str());
     gfx_.drawTextCenter(160, 199, subBuf, C_CREAM, C_CARD2, 2);
@@ -506,4 +514,6 @@ private:
   int lastPomoSec_ = -1;
   int lastPomoRun_ = -1;
   int lastPomoPct_ = -1;
+  int lastPomoBreak_ = -1;
+  int lastPomoDone_ = -1;
 };

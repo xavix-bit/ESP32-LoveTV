@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.5.1";
+const char* FW_VER = "v2.5.2";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -108,6 +108,7 @@ void executeAction(const TvAction& act) {
   const TvSnapshot& snap = controller.snapshot();
   if (!snap.screenOff) {
     if (act.knobBadgeChanged && snap.channel == 2) compositor.renderClockTopStatus(snap);
+    if (act.pomoPartialRedraw && snap.channel == 5) compositor.renderPomodoroChannel(snap, false);
     if (act.osdChanged) compositor.renderOsd(snap.osd);
   }
 }
@@ -350,6 +351,11 @@ void setupWebRoutes() {
     else if (a == "25")    dispatchEvent(TvEvent{TvEventType::PomoPreset, 25, false});
     else if (a == "50")    dispatchEvent(TvEvent{TvEventType::PomoPreset, 50, false});
     else if (a == "5")     dispatchEvent(TvEvent{TvEventType::PomoPreset, 5, true});
+    else if (a == "set") {
+      int m = server.hasArg("m") ? server.arg("m").toInt() : 25;
+      bool brk = server.hasArg("b") && server.arg("b").toInt() == 1;
+      dispatchEvent(TvEvent{TvEventType::PomoPreset, m, brk});
+    }
     server.send(200, "text/plain", "OK");
   });
 

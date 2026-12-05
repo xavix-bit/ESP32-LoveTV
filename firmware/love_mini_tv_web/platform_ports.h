@@ -119,6 +119,7 @@ struct TvAction {
   bool backlightDirty = false;
   bool osdChanged = false;
   bool knobBadgeChanged = false;
+  bool pomoPartialRedraw = false;
 };
 
 struct OsdState {

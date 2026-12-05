@@ -435,6 +435,13 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="btn sec" onclick="pomoAct('5')">休5分</button>
           </div>
         </div>
+        <div class="row" style="gap:6px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);flex-wrap:wrap">
+          <span class="muted" style="font-size:12px">自定义时长：</span>
+          <input type="number" id="pomoCustom" min="1" max="90" value="25" style="width:74px;padding:6px 8px">
+          <span class="muted" style="font-size:12px">分钟</span>
+          <button class="btn sec" style="padding:6px 12px;font-size:12px" onclick="pomoSetCustom(0)">设为专注</button>
+          <button class="btn sec" style="padding:6px 12px;font-size:12px" onclick="pomoSetCustom(1)">设为休息</button>
+        </div>
       </div>
 
       <div class="card quote-card">
@@ -1055,7 +1062,14 @@ async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+
 async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }
 async function setEq(m){ await fetch('/api/eq?m='+m); toast('音效已切换：'+['原声','暖音人声','复古电台','饱满低音'][m]); refresh(); setTimeout(snapScreen,350); }
 async function setLamp(m){ await fetch('/api/lamp?m='+m); toast('夜灯：'+['已关闭','暖黄夜灯','樱花粉氛围','亮白手电'][m]); refresh(); }
-async function pomoAct(a){ await fetch('/api/pomo?a='+a); refresh(); setTimeout(snapScreen,350); }
+async function pomoAct(a){ await fetch('/api/pomo?a='+a); refresh(); setTimeout(snapScreen,260); }
+async function pomoSetCustom(brk){
+  const m=Math.max(1,Math.min(90,parseInt($('pomoCustom').value,10)||25));
+  $('pomoCustom').value=m;
+  await fetch(`/api/pomo?a=set&m=${m}&b=${brk}`);
+  toast(`已设为${brk?'休息':'专注'} ${m} 分钟`);
+  refresh(); setTimeout(snapScreen,260);
+}
 async function toggleSleep(){
   const next=lastState.screenOff?0:1;
   await fetch(`/api/display?off=${next}`);

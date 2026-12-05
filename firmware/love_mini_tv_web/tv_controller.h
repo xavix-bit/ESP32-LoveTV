@@ -164,8 +164,11 @@ public:
       case TvEventType::PomoReset:
         state_.pomoRunning = false;
         state_.pomoRemainSec = state_.pomoTotalSec;
-        if (state_.channel == 5) dirty_ = true;
-        triggerOsd("POMO RESET", -1, nowMs, 1400, act);
+        if (state_.channel == 5) {
+          act.pomoPartialRedraw = true;
+        } else {
+          triggerOsd("POMO RESET", -1, nowMs, 1400, act);
+        }
         break;
       case TvEventType::PomoPreset: {
         int mins = clampInt(ev.value, 1, 90);
@@ -174,8 +177,12 @@ public:
         if (!ev.flag) pomoFocusMin_ = mins;
         state_.pomoTotalSec = mins * 60;
         state_.pomoRemainSec = mins * 60;
-        state_.channel = 5;
-        dirty_ = true;
+        if (state_.channel == 5) {
+          act.pomoPartialRedraw = true;
+        } else {
+          state_.channel = 5;
+          dirty_ = true;
+        }
         break;
       }
       case TvEventType::ForceRedraw:
@@ -381,10 +388,21 @@ private:
     } else if (state_.knobMode == 1) {
       if (nowMs - lastDiscreteMs_ > 320) {
         lastDiscreteMs_ = nowMs;
-        state_.photoIdx += (steps > 0 ? 1 : -1);
-        state_.channel = 0;
-        dirty_ = true;
-        lastSlideMs_ = nowMs;
+        if (state_.channel == 5 && !state_.pomoRunning) {
+          // 在 CH 06 番茄钟暂停时拧旋钮 (PIC 模式)：直接 ±5 分钟调倒计时时长 (5~60分)，免开网页！
+          int curMin = state_.pomoTotalSec / 60;
+          int nextMin = clampInt(curMin + (steps > 0 ? 5 : -5), 5, 60);
+          pomoFocusMin_ = nextMin;
+          state_.pomoBreak = false;
+          state_.pomoTotalSec = nextMin * 60;
+          state_.pomoRemainSec = nextMin * 60;
+          act.pomoPartialRedraw = true;
+        } else {
+          state_.photoIdx += (steps > 0 ? 1 : -1);
+          state_.channel = 0;
+          dirty_ = true;
+          lastSlideMs_ = nowMs;
+        }
       }
     } else {
       if (nowMs - lastDiscreteMs_ > 450) {
@@ -399,8 +417,11 @@ private:
   void togglePomo(uint32_t nowMs, TvAction& act) {
     state_.pomoRunning = !state_.pomoRunning;
     lastPomoMs_ = nowMs;
-    if (state_.channel == 5) dirty_ = true;
-    triggerOsd(state_.pomoRunning ? "POMO START" : "POMO PAUSE", -1, nowMs, 1400, act);
+    if (state_.channel == 5) {
+      act.pomoPartialRedraw = true;
+    } else {
+      triggerOsd(state_.pomoRunning ? "POMO START" : "POMO PAUSE", -1, nowMs, 1400, act);
+    }
   }
 
   TvSnapshot state_;
