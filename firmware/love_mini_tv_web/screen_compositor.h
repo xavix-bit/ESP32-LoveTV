@@ -30,14 +30,17 @@ public:
     gfx_.drawTransition(style, seed, sleepMs);
   }
 
-  // Unified 244x40 bottom-center OSD (only 2 fillRects — zero SPI glitches)
-  void renderOsd(const OsdState& osd, bool sameBar = false) {
+  void resetOsdCache() { lastOsdWasBar_ = false; }
+
+  // Unified 244x40 bottom-center OSD (auto-tracks bar vs text pill, zero overlap!)
+  void renderOsd(const OsdState& osd) {
     if (!osd.active) return;
     if (osd.barPct >= 0) {
-      if (!sameBar) {
+      if (!lastOsdWasBar_) {
         gfx_.fillRect(38, 188, 244, 40, C_PINK);
         gfx_.fillRect(40, 190, 240, 36, C_CARD);
       }
+      lastOsdWasBar_ = true;
       char pad[12];
       snprintf(pad, sizeof(pad), "%-8s", osd.label.c_str());
       gfx_.drawText(50, 201, pad, C_CREAM, C_CARD, 2);
@@ -47,6 +50,7 @@ public:
       if (fillW > 0)    gfx_.fillRect(barX, barY, fillW, barH, C_PINK);
       if (fillW < barW) gfx_.fillRect(barX + fillW, barY, barW - fillW, barH, C_DIM);
     } else {
+      lastOsdWasBar_ = false;
       gfx_.fillRect(38, 188, 244, 40, C_PINK);
       gfx_.fillRect(40, 190, 240, 36, C_ESPRESSO);
       gfx_.drawTextCenter(160, 201, osd.label.c_str(), C_WHITE, C_ESPRESSO, 2);
@@ -54,6 +58,7 @@ public:
   }
 
   void renderChannel(const TvSnapshot& s, const std::string& photoPath, const JpegRenderer& drawJpeg) {
+    lastOsdWasBar_ = false;
     if (s.channel == 0) {
       renderPhotoChannel(photoPath, drawJpeg);
     } else if (s.channel == 1) {
@@ -385,4 +390,5 @@ private:
   int px_[5] = {174, 206, 268, 294, 232};
   int py_[5] = {44,  68,  48,  86,  54};
   int lastOtaPct_ = -1;
+  bool lastOsdWasBar_ = false;
 };
