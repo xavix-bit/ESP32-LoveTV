@@ -386,26 +386,29 @@ public:
     pinMode(PIN_CS, OUTPUT);  digitalWrite(PIN_CS, HIGH);
     pinMode(PIN_DC, OUTPUT);  digitalWrite(PIN_DC, HIGH);
     pinMode(PIN_RES, OUTPUT); digitalWrite(PIN_RES, HIGH);
+    // 冷启动先关闭背光并等待电源稳压，彻底消除上电白屏与复位时序竞争
     ledcAttach(PIN_BLK, 5000, 8);
-    ledcWrite(PIN_BLK, 220);
+    ledcWrite(PIN_BLK, 0);
+    lastPwm_ = 0;
 
     if (begun_) spi_.end();
     spi_.begin(PIN_SCL, -1, PIN_SDA, -1);
     begun_ = true;
 
-    digitalWrite(PIN_RES, LOW);  delay(50);
-    digitalWrite(PIN_RES, HIGH); delay(150);
+    delay(120);
+    digitalWrite(PIN_RES, LOW);  delay(80);
+    digitalWrite(PIN_RES, HIGH); delay(180);
 
     spi_.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
-    cmd(0x01); delay(120);
-    cmd(0x11); delay(120);
+    cmd(0x01); delay(150);
+    cmd(0x11); delay(150);
     cmd(0x3A); data(0x55);
     cmd(0x36); data(0x60);
     cmd(0x20);
     cmd(0x13);
     cmd(0x29);
     spi_.endTransaction();
-    delay(20);
+    delay(25);
     if (!mirrorFb_ && psramFound()) {
       mirrorFb_ = (uint16_t*)ps_malloc(TFT_W * TFT_H * sizeof(uint16_t));
     }

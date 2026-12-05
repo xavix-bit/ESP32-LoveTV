@@ -497,11 +497,24 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 
     <!-- 3. 音乐电台 -->
     <section class="view" id="v-music">
+      <!-- 统一混合播放队列（本地 + 云端 + 电台无缝连播 + 后台预缓冲） -->
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-music"/></svg>当前播放队列 <span class="muted mono" id="qCount">(0)</span></h3>
+          <div class="row">
+            <span class="muted" id="qPfBadge" style="font-size:12px">支持本地+云端+电台混排</span>
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="qAct('clear')">清空</button>
+          </div>
+        </div>
+        <div id="qList" style="max-height:200px;overflow-y:auto"></div>
+      </div>
+
       <!-- 专属云歌单独立卡片 (一站式查看、压缩上传、删除、极速播!) -->
       <div class="card" style="margin-bottom:14px">
         <div class="card-hd">
           <h3><svg class="ic ic-pri"><use href="#i-cloud"/></svg>我的专属云歌单</h3>
           <div class="row">
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="qAddAllCloud()">全部加队列</button>
             <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="loadCloudList()"><svg class="ic" style="width:13px;height:13px"><use href="#i-refresh"/></svg>刷新</button>
             <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="toggleCloudUp()"><svg class="ic" style="width:13px;height:13px"><use href="#i-upload"/></svg>传云歌</button>
           </div>
@@ -553,12 +566,19 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
         <div id="radioRes" style="max-height:220px;overflow-y:auto;margin-bottom:8px"></div>
         <div class="row">
           <input type="text" id="radioUrl" style="flex:1" placeholder="或直接粘贴任意 http/https MP3 直链播放">
+          <button class="btn sec" onclick="qAddCustomUrl()">+队列</button>
           <button class="btn sec" onclick="playCustomRadio()"><svg class="ic"><use href="#i-play"/></svg>播直链</button>
         </div>
       </div>
 
       <div class="card" style="margin-bottom:14px">
-        <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-music"/></svg>正在播放</h3><span class="mono muted" id="mState">已停止</span></div>
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-music"/></svg>正在播放 & 本地歌单</h3>
+          <div class="row">
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="qAddAllLocal()">本地全部加队列</button>
+            <span class="mono muted" id="mState">已停止</span>
+          </div>
+        </div>
         <div class="sub-box" style="margin-bottom:12px">
           <div style="font-size:16px;font-weight:700;margin-bottom:10px" id="mTrackName">未在播放</div>
           <div class="row" style="margin-bottom:12px">
@@ -899,10 +919,13 @@ async function refresh(){
     $('mList').innerHTML=d.music.length?d.music.map(m=>`
       <div class="item ${d.playing&&d.track===m.name?'playing':''}">
         <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(m.title||m.name)} <span class="muted">(${m.kb}KB)</span></span>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" onclick="qAdd('local','${esc(m.name)}','${esc(m.title||m.name)}',false)">+队列</button>
         <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="play('${m.name}')">播放</button>
         <button class="btn sec" style="padding:5px 8px" title="改歌名" onclick="renameSong('${m.name}','${esc(m.title||m.name)}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-edit"/></svg></button>
         <button class="btn del" onclick="delFile('/music/${m.name}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-trash"/></svg></button>
       </div>`).join(''):'<div class="muted" style="padding:12px 0">还没有上传歌曲，快传一首你们喜欢的 MP3 吧</div>';
+
+    loadQueue();
 
     $('pGrid').innerHTML=d.photos.length?d.photos.map(p=>`
       <div class="pbox"><img src="/file?p=/photos/${p.name}" loading="lazy"><button onclick="delFile('/photos/${p.name}')" aria-label="删除"><svg class="ic" style="width:13px;height:13px"><use href="#i-close"/></svg></button></div>`).join(''):'<div class="muted">还没有上传照片</div>';
@@ -1032,6 +1055,7 @@ async function saveMusicApi(){
   toast('云端音乐接口已保存');
   loadCloudList();
 }
+let cloudItemsCache=[];
 // 独立加载全部云端专属歌单，一进页面直接可见！
 async function loadCloudList(){
   const api=$('musicApi').value.trim().replace(/\/+$/,'');
@@ -1040,14 +1064,75 @@ async function loadCloudList(){
   try{
     const d=await (await fetch(`${api}/api/search?q=*&type=song`)).json();
     const items=(d.items||[]).filter(x=>x.type==='cloud');
+    cloudItemsCache=items;
     cloudLoaded=true;
     $('cloudList').innerHTML=items.length?items.map(s=>`
       <div class="item">
         <span class="name"><svg class="ic ic-pri"><use href="#i-cloud"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')} (${s.sizeKB||0}KB)</span></span>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" onclick="qAdd('cloud','${esc(s.streamUrl)}','${esc(s.title.slice(0,26))}',false)">+队列</button>
         <button class="btn" style="padding:5px 12px;font-size:12px" onclick="playCloudFast('${esc(s.streamUrl)}','${esc(s.title.slice(0,22))}')">极速播</button>
         <button class="btn del" onclick="delCloudSong('${esc(s.id)}')"><svg class="ic" style="width:14px;height:14px"><use href="#i-trash"/></svg></button>
       </div>`).join(''):'<div class="muted">云歌单还是空的，点右上角「传云歌」批量上传 MP3/FLAC 吧</div>';
   }catch(e){ $('cloudList').innerHTML='<div class="muted">加载云歌单失败，请检查接口地址</div>'; }
+}
+
+async function loadQueue(){
+  try{
+    const q=await (await fetch('/api/queue')).json();
+    const items=q.items||[];
+    if($('qCount')) $('qCount').textContent=`(${items.length})`;
+    if($('qPfBadge')){
+      if(q.pfReady) $('qPfBadge').textContent=`下一首已缓冲就绪: ${q.pfTitle||''}`;
+      else if(q.pfBusy) $('qPfBadge').textContent=`后台预缓冲中: ${q.pfTitle||''}`;
+      else $('qPfBadge').textContent=items.length?'播完自动无缝切换下一首':'支持本地+云端+电台混排';
+    }
+    const kindLbl={local:'本地',cloud:'云端',radio:'电台'};
+    if($('qList')) $('qList').innerHTML=items.length?items.map((it,i)=>`
+      <div class="item ${i===q.idx?'playing':''}">
+        <span class="name" style="cursor:pointer" onclick="qAct('play',${i})">
+          <span class="muted mono" style="margin-right:4px">${String(i+1).padStart(2,'0')}</span>
+          <span class="muted" style="font-size:11px;padding:1px 6px;border-radius:6px;background:var(--pri-soft);color:var(--pri-vivid);margin-right:4px">${kindLbl[it.k]||'本地'}</span>
+          ${esc(it.t)}
+        </span>
+        <button class="btn sec" style="padding:4px 9px;font-size:12px" onclick="qAct('play',${i})">播</button>
+        <button class="btn del" style="padding:4px 7px" onclick="qAct('del',${i})"><svg class="ic" style="width:13px;height:13px"><use href="#i-close"/></svg></button>
+      </div>`).join(''):'<div class="muted" style="padding:6px 0">队列还是空的，点下方任意歌曲旁的「+队列」即可混合排播，关掉网页也能自动连播</div>';
+  }catch(e){}
+}
+async function qAdd(k,r,t,playNow){
+  const url=`/api/queue/add?k=${encodeURIComponent(k)}&r=${encodeURIComponent(r)}&t=${encodeURIComponent(t)}&play=${playNow?1:0}`;
+  const resp=await fetch(url,{method:'POST'});
+  if(!resp.ok) return toast('队列已满（最多 30 首）');
+  toast(`已加入队列：${t}`);
+  loadQueue();
+  if(playNow) setTimeout(refresh,400);
+}
+async function qAct(a,i=0){
+  await fetch(`/api/queue/act?a=${a}&i=${i}`);
+  if(a==='clear') toast('已清空播放队列');
+  loadQueue();
+  if(a==='play') setTimeout(refresh,400);
+}
+async function qAddAllCloud(){
+  if(!cloudItemsCache.length) return toast('云歌单为空，请先点击刷新');
+  const body=cloudItemsCache.slice(0,30).map(s=>`cloud\t${s.streamUrl}\t${(s.title||'云端歌曲').slice(0,26)}`).join('\n');
+  const r=await fetch('/api/queue/batch?play=1',{method:'POST',body});
+  toast(`已批量加入 ${await r.text()} 首云端歌曲`);
+  loadQueue(); setTimeout(refresh,500);
+}
+async function qAddAllLocal(){
+  const ms=(lastState.music||[]);
+  if(!ms.length) return toast('本地还没有歌曲');
+  const body=ms.slice(0,30).map(m=>`local\t${m.name}\t${m.title||m.name}`).join('\n');
+  const r=await fetch('/api/queue/batch?play=1',{method:'POST',body});
+  toast(`已批量加入 ${await r.text()} 首本地歌曲`);
+  loadQueue(); setTimeout(refresh,500);
+}
+function qAddCustomUrl(){
+  const u=$('radioUrl').value.trim();
+  if(!u.startsWith('http')) return toast('请输入以 http:// 或 https:// 开头的链接');
+  const isMp3=u.toLowerCase().includes('.mp3');
+  qAdd(isMp3?'cloud':'radio',u,isMp3?'自定义云端音频':'自定义网络电台',false);
 }
 // 极速零卡顿播放：浏览器先吃代理 1 秒拉下整首 MP3 → 局域网 1.5 秒秒推到小电视 8MB PSRAM 内存离线播！
 async function playCloudFast(url,name){
@@ -1096,6 +1181,7 @@ async function searchOnline(preset){
     $('radioRes').innerHTML=items.length?items.map(s=>`
       <div class="item">
         <span class="name"><svg class="ic ic-pri"><use href="#i-music"/></svg>${esc(s.title)} <span class="muted">· ${esc(s.artist||'')}</span></span>
+        <button class="btn sec" style="padding:5px 9px;font-size:12px" onclick="qAdd('${s.type==='radio'?'radio':'cloud'}','${esc(s.streamUrl)}','${esc(s.title.slice(0,26))}',false)">+队列</button>
         <button class="btn sec" style="padding:5px 12px;font-size:12px" onclick="${s.type==='radio'?'playRadio':'playCloudFast'}('${esc(s.streamUrl)}','${esc(s.title.slice(0,22))}')">播放</button>
       </div>`).join(''):'<div class="muted" style="padding:6px 0">没找到结果，换个关键词或切换「搜歌曲 / 搜电台」试试</div>';
   }catch(e){ $('radioRes').innerHTML='<div class="muted" style="padding:6px 0">搜索接口连接失败，请检查云端音乐 API 地址</div>'; }

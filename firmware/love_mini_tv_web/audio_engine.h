@@ -80,8 +80,13 @@ struct AudioStatus {
   bool playing = false;
   bool paused  = false;
   int  level   = 0;
+  uint32_t playStartMs = 0;
   std::string track;
   std::string radioTitle;
+  bool prefetchReady = false;
+  bool prefetching   = false;
+  std::string prefetchUrl;
+  std::string prefetchTitle;
 };
 
 class AudioEngine {
@@ -90,16 +95,18 @@ public:
   static constexpr int PIN_BCLK  = 16;
   static constexpr int PIN_DIN   = 17;
 
-  using NextTrackFn = std::function<std::string(const std::string& curTrack)>;
+  using NextTrackFn = std::function<void(const std::string& curTrack)>;
 
   void begin(fs::FS* storage, int initialVol, NextTrackFn onNaturalEnd) {
     storage_ = storage;
     volPercent_ = constrain(initialVol, 0, 100);
     onNaturalEnd_ = onNaturalEnd;
-    cmdMutex_    = xSemaphoreCreateMutex();
-    statusMutex_ = xSemaphoreCreateMutex();
+    cmdMutex_      = xSemaphoreCreateMutex();
+    statusMutex_   = xSemaphoreCreateMutex();
+    prefetchMutex_ = xSemaphoreCreateMutex();
     setI2SRate(44100);
     xTaskCreatePinnedToCore(taskEntry, "audioEngine", 24576, this, 2, nullptr, 1);
+    xTaskCreatePinnedToCore(prefetchEntry, "audioPrefetch", 12288, this, 1, nullptr, 0);
   }
 
   void setVolume(int pct) { volPercent_ = constrain(pct, 0, 100); }
@@ -111,6 +118,22 @@ public:
     if (fname.empty() || !cmdMutex_) return;
     xSemaphoreTake(cmdMutex_, portMAX_DELAY);
     reqFile_ = fname;
+    reqRawPath_.clear();
+    reqRawTitle_.clear();
+    reqUrl_.clear();
+    if (reqMemBuf_) { free(reqMemBuf_); reqMemBuf_ = nullptr; reqMemLen_ = 0; }
+    reqMemReady_ = false;
+    stopFlag_ = false;
+    paused_ = false;
+    xSemaphoreGive(cmdMutex_);
+  }
+
+  void playRawPath(const std::string& fullPath, const std::string& displayTitle) {
+    if (fullPath.empty() || !cmdMutex_) return;
+    xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+    reqRawPath_  = fullPath;
+    reqRawTitle_ = displayTitle.empty() ? "云端歌曲" : displayTitle;
+    reqFile_.clear();
     reqUrl_.clear();
     if (reqMemBuf_) { free(reqMemBuf_); reqMemBuf_ = nullptr; reqMemLen_ = 0; }
     reqMemReady_ = false;
@@ -125,6 +148,7 @@ public:
     reqUrl_ = url;
     reqRadioTitle_ = title.empty() ? "网络电台" : title;
     reqFile_.clear();
+    reqRawPath_.clear();
     if (reqMemBuf_) { free(reqMemBuf_); reqMemBuf_ = nullptr; reqMemLen_ = 0; }
     reqMemReady_ = false;
     stopFlag_ = false;
@@ -141,10 +165,81 @@ public:
     reqMemTitle_ = title.empty() ? "云端歌曲" : title;
     reqMemReady_ = true;
     reqFile_.clear();
+    reqRawPath_.clear();
     reqUrl_.clear();
     stopFlag_ = false;
     paused_ = false;
     xSemaphoreGive(cmdMutex_);
+  }
+
+  // 若后台已预缓冲该云端链接，直接 0 延迟交接 PSRAM 指针（或 Flash 缓存）；否则直连流播
+  bool playCloudOrPrefetched(const std::string& url, const std::string& title) {
+    if (url.size() < 8) return false;
+    if (prefetchMutex_) {
+      xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+      if (prefetchReady_ && prefetchReadyUrl_ == url) {
+        if (prefetchBuf_ && prefetchLen_ > 128) {
+          uint8_t* buf = prefetchBuf_;
+          size_t len = prefetchLen_;
+          prefetchBuf_ = nullptr;
+          prefetchLen_ = 0;
+          prefetchReady_ = false;
+          prefetchReadyUrl_.clear();
+          prefetchReadyTitle_.clear();
+          xSemaphoreGive(prefetchMutex_);
+          playMemoryBuffer(buf, len, title);
+          return true;
+        }
+        if (prefetchInFlash_) {
+          prefetchInFlash_ = false;
+          prefetchReady_ = false;
+          prefetchReadyUrl_.clear();
+          prefetchReadyTitle_.clear();
+          xSemaphoreGive(prefetchMutex_);
+          playRawPath("/_next.mp3", title);
+          return true;
+        }
+      }
+      xSemaphoreGive(prefetchMutex_);
+    }
+    playRadio(url, title);
+    return false;
+  }
+
+  void requestPrefetch(const std::string& url, const std::string& title) {
+    if (url.size() < 8 || !prefetchMutex_) return;
+    xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+    if ((prefetchReady_ && prefetchReadyUrl_ == url) ||
+        (prefetching_ && prefetchCurUrl_ == url) ||
+        (prefetchReqActive_ && prefetchReqUrl_ == url)) {
+      xSemaphoreGive(prefetchMutex_);
+      return;
+    }
+    if (prefetchBuf_) { free(prefetchBuf_); prefetchBuf_ = nullptr; prefetchLen_ = 0; }
+    prefetchInFlash_ = false;
+    prefetchReady_ = false;
+    prefetchReadyUrl_.clear();
+    prefetchReadyTitle_.clear();
+    prefetchReqUrl_ = url;
+    prefetchReqTitle_ = title.empty() ? "云端歌曲" : title;
+    prefetchReqActive_ = true;
+    prefetchCancel_ = true;
+    xSemaphoreGive(prefetchMutex_);
+  }
+
+  void clearPrefetch() {
+    if (!prefetchMutex_) return;
+    xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+    prefetchCancel_ = true;
+    prefetchReqActive_ = false;
+    prefetchReqUrl_.clear();
+    prefetchReqTitle_.clear();
+    if (prefetchBuf_) { free(prefetchBuf_); prefetchBuf_ = nullptr; prefetchLen_ = 0; }
+    prefetchInFlash_ = false;
+    prefetchReady_ = false;
+    prefetchReadyUrl_.clear();
+    prefetchReadyTitle_.clear();
+    xSemaphoreGive(prefetchMutex_);
   }
 
   void togglePause() {
@@ -158,33 +253,44 @@ public:
     AudioStatus st;
     if (statusMutex_) {
       xSemaphoreTake(statusMutex_, portMAX_DELAY);
-      st.playing    = isPlaying_;
-      st.paused     = paused_;
-      st.level      = audioLevel_;
-      st.track      = curTrack_;
-      st.radioTitle = curRadioTitle_;
+      st.playing     = isPlaying_;
+      st.paused      = paused_;
+      st.level       = audioLevel_;
+      st.playStartMs = playStartMs_;
+      st.track       = curTrack_;
+      st.radioTitle  = curRadioTitle_;
       xSemaphoreGive(statusMutex_);
+    }
+    if (prefetchMutex_) {
+      xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+      st.prefetchReady = prefetchReady_;
+      st.prefetching   = prefetching_;
+      st.prefetchUrl   = prefetchReady_ ? prefetchReadyUrl_ : prefetchCurUrl_;
+      st.prefetchTitle = prefetchReady_ ? prefetchReadyTitle_ : prefetchCurTitle_;
+      xSemaphoreGive(prefetchMutex_);
     }
     return st;
   }
 
 private:
-  static void taskEntry(void* arg) { static_cast<AudioEngine*>(arg)->run(); }
+  static void taskEntry(void* arg)     { static_cast<AudioEngine*>(arg)->run(); }
+  static void prefetchEntry(void* arg) { static_cast<AudioEngine*>(arg)->runPrefetch(); }
 
   void setStatus(bool playing, const std::string& track, const std::string& rTitle) {
     if (!statusMutex_) return;
     xSemaphoreTake(statusMutex_, portMAX_DELAY);
+    if (playing && !isPlaying_) playStartMs_ = millis();
     isPlaying_ = playing;
     curTrack_ = track;
     curRadioTitle_ = rTitle;
-    if (!playing) { paused_ = false; audioLevel_ = 0; }
+    if (!playing) { paused_ = false; audioLevel_ = 0; playStartMs_ = 0; }
     xSemaphoreGive(statusMutex_);
   }
 
   bool hasPendingReq() const {
     if (!cmdMutex_) return false;
     xSemaphoreTake(cmdMutex_, portMAX_DELAY);
-    bool r = (!reqFile_.empty() || !reqUrl_.empty() || reqMemReady_);
+    bool r = (!reqFile_.empty() || !reqRawPath_.empty() || !reqUrl_.empty() || reqMemReady_);
     xSemaphoreGive(cmdMutex_);
     return r;
   }
@@ -462,11 +568,134 @@ private:
     flushSilence(256);
   }
 
+  void runPrefetch() {
+    static constexpr size_t MAX_PSRAM_PREFETCH = 3200 * 1024;
+    static constexpr size_t MAX_FLASH_PREFETCH = 6 * 1024 * 1024;
+    uint8_t chunk[4096];
+
+    for (;;) {
+      std::string url, title;
+      if (prefetchMutex_) {
+        xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+        if (prefetchReqActive_) {
+          url = prefetchReqUrl_;
+          title = prefetchReqTitle_;
+          prefetchReqActive_ = false;
+          prefetchCancel_ = false;
+          prefetching_ = true;
+          prefetchCurUrl_ = url;
+          prefetchCurTitle_ = title;
+        }
+        xSemaphoreGive(prefetchMutex_);
+      }
+
+      if (url.empty()) {
+        vTaskDelay(pdMS_TO_TICKS(150));
+        continue;
+      }
+
+      if (WiFi.status() == WL_CONNECTED) {
+        HTTPClient http;
+        WiFiClient plainClient;
+        WiFiClientSecure secClient;
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+        http.setTimeout(12000);
+        bool ok = (url.rfind("https://", 0) == 0)
+          ? (secClient.setInsecure(), http.begin(secClient, url.c_str()))
+          : http.begin(plainClient, url.c_str());
+
+        if (ok) {
+          http.addHeader("User-Agent", "ESP32-LoveTV/2.6");
+          int code = http.GET();
+          if (code == 200) {
+            int cLen = http.getSize();
+            WiFiClient* st = http.getStreamPtr();
+            bool usePsram = (psramFound() && cLen > 1024 && (size_t)cLen <= MAX_PSRAM_PREFETCH &&
+                             ESP.getFreePsram() > (size_t)cLen + 600 * 1024);
+
+            if (usePsram) {
+              uint8_t* buf = (uint8_t*)ps_malloc((size_t)cLen);
+              size_t got = 0;
+              uint32_t lastRx = millis();
+              while (buf && got < (size_t)cLen && !prefetchCancel_) {
+                int avail = st->available();
+                if (avail > 0) {
+                  size_t toR = min((size_t)avail, min((size_t)4096, (size_t)cLen - got));
+                  size_t r = st->readBytes(buf + got, toR);
+                  if (r > 0) { got += r; lastRx = millis(); }
+                } else {
+                  if (!http.connected() || millis() - lastRx > 10000) break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(2));
+              }
+              if (buf && got >= 1024 && !prefetchCancel_) {
+                xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+                if (!prefetchCancel_) {
+                  if (prefetchBuf_) free(prefetchBuf_);
+                  prefetchBuf_ = buf;
+                  prefetchLen_ = got;
+                  prefetchInFlash_ = false;
+                  prefetchReady_ = true;
+                  prefetchReadyUrl_ = url;
+                  prefetchReadyTitle_ = title;
+                  buf = nullptr;
+                }
+                xSemaphoreGive(prefetchMutex_);
+              }
+              if (buf) free(buf);
+            } else if (storage_) {
+              File f = storage_->open("/_next.mp3", "w");
+              size_t got = 0;
+              uint32_t lastRx = millis();
+              while (f && got < MAX_FLASH_PREFETCH && !prefetchCancel_) {
+                int avail = st->available();
+                if (avail > 0) {
+                  size_t toR = min((size_t)avail, min(sizeof(chunk), MAX_FLASH_PREFETCH - got));
+                  size_t r = st->readBytes(chunk, toR);
+                  if (r > 0) {
+                    f.write(chunk, r);
+                    got += r;
+                    lastRx = millis();
+                  }
+                } else {
+                  if (!http.connected() || millis() - lastRx > 10000) break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(3));
+              }
+              if (f) f.close();
+              if (got >= 1024 && !prefetchCancel_) {
+                xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+                if (!prefetchCancel_) {
+                  if (prefetchBuf_) { free(prefetchBuf_); prefetchBuf_ = nullptr; prefetchLen_ = 0; }
+                  prefetchInFlash_ = true;
+                  prefetchReady_ = true;
+                  prefetchReadyUrl_ = url;
+                  prefetchReadyTitle_ = title;
+                }
+                xSemaphoreGive(prefetchMutex_);
+              }
+            }
+          }
+          http.end();
+        }
+      }
+
+      if (prefetchMutex_) {
+        xSemaphoreTake(prefetchMutex_, portMAX_DELAY);
+        prefetching_ = false;
+        prefetchCurUrl_.clear();
+        prefetchCurTitle_.clear();
+        xSemaphoreGive(prefetchMutex_);
+      }
+      vTaskDelay(pdMS_TO_TICKS(80));
+    }
+  }
+
   void run() {
     for (;;) {
       if (beepFlag_) { beepFlag_ = false; playBeep(); }
 
-      std::string file, url, rTitle, mTitle;
+      std::string file, rawPath, rawTitle, url, rTitle, mTitle;
       uint8_t* mBuf = nullptr;
       size_t mLen = 0;
 
@@ -474,6 +703,10 @@ private:
       if (reqMemReady_ && reqMemBuf_) {
         mBuf = reqMemBuf_; mLen = reqMemLen_; mTitle = reqMemTitle_;
         reqMemBuf_ = nullptr; reqMemLen_ = 0; reqMemReady_ = false;
+        stopFlag_ = false; paused_ = false;
+      } else if (!reqRawPath_.empty()) {
+        rawPath = reqRawPath_; rawTitle = reqRawTitle_;
+        reqRawPath_.clear(); reqRawTitle_.clear();
         stopFlag_ = false; paused_ = false;
       } else if (!reqUrl_.empty()) {
         url = reqUrl_; rTitle = reqRadioTitle_;
@@ -491,14 +724,31 @@ private:
         playMp3FromBuffer(mBuf, mLen);
         free(mBuf);
         flushSilence();
+        bool naturalEnd = (!stopFlag_ && !hasPendingReq());
         setStatus(false, stopFlag_ ? "" : "RADIO", stopFlag_ ? "" : mTitle);
+        if (naturalEnd && onNaturalEnd_) onNaturalEnd_("RADIO");
+        continue;
+      }
+      if (!rawPath.empty() && storage_) {
+        File f = storage_->open(rawPath.c_str(), "r");
+        if (f) {
+          setStatus(true, "RADIO", rawTitle);
+          playMp3File(f);
+          f.close();
+          flushSilence();
+          bool naturalEnd = (!stopFlag_ && !hasPendingReq());
+          setStatus(false, stopFlag_ ? "" : "RADIO", stopFlag_ ? "" : rawTitle);
+          if (naturalEnd && onNaturalEnd_) onNaturalEnd_("RADIO");
+        }
         continue;
       }
       if (!url.empty()) {
         setStatus(true, "RADIO", rTitle);
         playRadioStream(url);
         flushSilence();
+        bool naturalEnd = (!stopFlag_ && !hasPendingReq());
         setStatus(false, stopFlag_ ? "" : "RADIO", stopFlag_ ? "" : rTitle);
+        if (naturalEnd && onNaturalEnd_) onNaturalEnd_("RADIO");
         continue;
       }
       if (file.empty() || !storage_) {
@@ -521,11 +771,7 @@ private:
       bool naturalEnd = (!stopFlag_ && !hasPendingReq());
       setStatus(false, stopFlag_ ? "" : file, "");
 
-      if (naturalEnd && onNaturalEnd_) {
-        std::string next = onNaturalEnd_(file);
-        if (!next.empty()) playFile(next);
-        else setStatus(false, "", "");
-      }
+      if (naturalEnd && onNaturalEnd_) onNaturalEnd_(file);
     }
   }
 
@@ -541,14 +787,28 @@ private:
   volatile int eqMode_     = 1; // 0=原声 1=暖音人声 2=复古电台 3=饱满低音
   volatile bool eqDirty_   = true;
   int eqSampleRate_        = 0;
+  uint32_t playStartMs_    = 0;
   BiquadFilter f1_, f2_, f3_;
 
-  SemaphoreHandle_t cmdMutex_    = nullptr;
-  SemaphoreHandle_t statusMutex_ = nullptr;
-  std::string reqFile_, reqUrl_, reqRadioTitle_, reqMemTitle_;
+  SemaphoreHandle_t cmdMutex_      = nullptr;
+  SemaphoreHandle_t statusMutex_   = nullptr;
+  SemaphoreHandle_t prefetchMutex_ = nullptr;
+  std::string reqFile_, reqRawPath_, reqRawTitle_, reqUrl_, reqRadioTitle_, reqMemTitle_;
   uint8_t* reqMemBuf_ = nullptr;
   size_t   reqMemLen_ = 0;
   bool     reqMemReady_ = false;
+
+  // 后台预缓冲槽位（PSRAM 优先，超大文件自动兜底 Flash /_next.mp3）
+  std::string prefetchReqUrl_, prefetchReqTitle_;
+  bool        prefetchReqActive_ = false;
+  volatile bool prefetchCancel_  = false;
+  bool        prefetching_       = false;
+  std::string prefetchCurUrl_, prefetchCurTitle_;
+  uint8_t*    prefetchBuf_       = nullptr;
+  size_t      prefetchLen_       = 0;
+  bool        prefetchInFlash_   = false;
+  bool        prefetchReady_     = false;
+  std::string prefetchReadyUrl_, prefetchReadyTitle_;
 
   std::string curTrack_, curRadioTitle_;
   NextTrackFn onNaturalEnd_;

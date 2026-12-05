@@ -10,6 +10,7 @@
 #include "platform_ports.h"
 #include "tv_controller.h"
 #include "media_library.h"
+#include "play_queue.h"
 #include "display_driver.h"
 #include "screen_compositor.h"
 #include "audio_engine.h"
@@ -26,7 +27,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.5.3";
+const char* FW_VER = "v2.6.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -39,7 +40,43 @@ St7789Surface     tftSurface;
 TvController      controller;
 ScreenCompositor  compositor(tftSurface);
 MediaLibrary      mediaLib(storagePort);
+PlayQueue         playQueue(storagePort);
 AudioEngine       audioEngine;
+SemaphoreHandle_t queueMutex = nullptr;
+
+// -------------------- 队列播放与无缝预缓冲辅助 --------------------
+void playQueueItem(const QueueItem& it) {
+  if (it.kind == QueueKind::Local) {
+    audioEngine.playFile(it.ref);
+  } else if (it.kind == QueueKind::Cloud) {
+    audioEngine.playCloudOrPrefetched(it.ref, it.title);
+  } else {
+    audioEngine.playRadio(it.ref, it.title);
+  }
+}
+
+bool playQueueStep(int dir, bool naturalEnd, const std::string& fallbackTrack) {
+  QueueItem next;
+  bool useQ = false;
+  bool hasNext = false;
+  const std::string pm = controller.snapshot().playMode;
+  if (queueMutex) {
+    xSemaphoreTake(queueMutex, portMAX_DELAY);
+    if (!playQueue.empty()) {
+      useQ = true;
+      hasNext = playQueue.advance(pm, dir, esp_random(), naturalEnd, next);
+    }
+    xSemaphoreGive(queueMutex);
+  }
+  if (useQ) {
+    if (hasNext) { playQueueItem(next); return true; }
+    return false;
+  }
+  if (naturalEnd && pm == "once") return false;
+  std::string f = mediaLib.nextTrack(fallbackTrack, pm, naturalEnd ? 0 : dir, esp_random());
+  if (!f.empty()) { audioEngine.playFile(f); return true; }
+  return false;
+}
 
 // -------------------- 运行时辅助状态 --------------------
 String   pendingCloudOtaUrl = "";
@@ -84,11 +121,28 @@ void executeAction(const TvAction& act) {
         controller.showTransientOsd(nowPaused ? "PAUSED" : "PLAYING", clockPort.nowMs(), 1800);
         if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
       } else {
-        std::string first = mediaLib.firstTrack();
-        if (!first.empty()) {
-          audioEngine.playFile(first);
+        QueueItem cur;
+        bool hasQ = false;
+        if (queueMutex) {
+          xSemaphoreTake(queueMutex, portMAX_DELAY);
+          if (!playQueue.empty()) {
+            int idx = playQueue.currentIndex();
+            if (idx < 0) idx = 0;
+            hasQ = playQueue.selectIndex(idx, cur);
+          }
+          xSemaphoreGive(queueMutex);
+        }
+        if (hasQ) {
+          playQueueItem(cur);
           controller.showTransientOsd("PLAYING", clockPort.nowMs(), 1800);
           if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
+        } else {
+          std::string first = mediaLib.firstTrack();
+          if (!first.empty()) {
+            audioEngine.playFile(first);
+            controller.showTransientOsd("PLAYING", clockPort.nowMs(), 1800);
+            if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
+          }
         }
       }
       break;
@@ -97,8 +151,7 @@ void executeAction(const TvAction& act) {
     case AudioActionType::PrevTrack: {
       AudioStatus st = audioEngine.status();
       int dir = (act.audio == AudioActionType::NextTrack) ? 1 : -1;
-      std::string next = mediaLib.nextTrack(st.track, controller.snapshot().playMode, dir, esp_random());
-      if (!next.empty()) audioEngine.playFile(next);
+      playQueueStep(dir, false, st.track);
       break;
     }
     default:
@@ -292,8 +345,7 @@ void setupWebRoutes() {
       audioEngine.stop();
     } else if (a == "next" || a == "prev") {
       AudioStatus st = audioEngine.status();
-      std::string next = mediaLib.nextTrack(st.track, controller.snapshot().playMode, a == "next" ? 1 : -1, esp_random());
-      if (!next.empty()) audioEngine.playFile(next);
+      playQueueStep(a == "next" ? 1 : -1, false, st.track);
     } else if (a == "beep") {
       audioEngine.beep();
     }
@@ -341,6 +393,101 @@ void setupWebRoutes() {
     String body = server.arg("plain");
     if (body.length() == 0) body = "[]";
     storagePort.writeFile("/todos.json", body.c_str());
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/queue", HTTP_GET, []() {
+    AudioStatus au = audioEngine.status();
+    int idx = -1;
+    std::string itemsJson = "[]";
+    if (queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      idx = playQueue.currentIndex();
+      itemsJson = playQueue.itemsToJson();
+      xSemaphoreGive(queueMutex);
+    }
+    String j = "{";
+    j += "\"idx\":" + String(idx) + ",";
+    j += "\"pfReady\":" + String(au.prefetchReady ? "true" : "false") + ",";
+    j += "\"pfBusy\":" + String(au.prefetching ? "true" : "false") + ",";
+    j += "\"pfTitle\":\"" + String(MediaLibrary::escapeJson(au.prefetchTitle).c_str()) + "\",";
+    j += "\"items\":" + String(itemsJson.c_str()) + "}";
+    server.send(200, "application/json", j);
+  });
+
+  server.on("/api/queue/add", HTTP_POST, []() {
+    String k = server.arg("k"), r = server.arg("r"), t = server.arg("t");
+    bool autoPlay = (server.arg("play") == "1");
+    QueueItem toPlay;
+    bool shouldPlay = false;
+    bool ok = false;
+    if (r.length() > 0 && queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      ok = playQueue.add(PlayQueue::kindFromStr(k.c_str()), r.c_str(), t.c_str());
+      if (ok && autoPlay) {
+        shouldPlay = playQueue.selectIndex((int)playQueue.size() - 1, toPlay);
+      }
+      xSemaphoreGive(queueMutex);
+    }
+    if (shouldPlay) playQueueItem(toPlay);
+    server.send(ok ? 200 : 400, "text/plain", ok ? "OK" : "FULL");
+  });
+
+  server.on("/api/queue/batch", HTTP_POST, []() {
+    String body = server.arg("plain");
+    bool autoPlay = (server.arg("play") == "1");
+    int added = 0;
+    QueueItem firstNew;
+    bool shouldPlay = false;
+    if (body.length() > 0 && queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      int startIdx = (int)playQueue.size();
+      int pos = 0;
+      while (pos < (int)body.length()) {
+        int nl = body.indexOf('\n', pos);
+        if (nl < 0) nl = body.length();
+        String line = body.substring(pos, nl);
+        line.trim();
+        int t1 = line.indexOf('\t');
+        int t2 = (t1 >= 0) ? line.indexOf('\t', t1 + 1) : -1;
+        if (t1 > 0 && t2 > t1) {
+          String ks = line.substring(0, t1);
+          String ref = line.substring(t1 + 1, t2);
+          String tit = line.substring(t2 + 1);
+          if (playQueue.add(PlayQueue::kindFromStr(ks.c_str()), ref.c_str(), tit.c_str())) added++;
+        }
+        pos = nl + 1;
+      }
+      if (added > 0 && autoPlay && !audioEngine.status().playing) {
+        shouldPlay = playQueue.selectIndex(startIdx, firstNew);
+      }
+      xSemaphoreGive(queueMutex);
+    }
+    if (shouldPlay) playQueueItem(firstNew);
+    server.send(200, "text/plain", String(added));
+  });
+
+  server.on("/api/queue/act", HTTP_GET, []() {
+    String a = server.arg("a");
+    int idx = server.arg("i").toInt();
+    if (a == "play" && queueMutex) {
+      QueueItem it;
+      bool ok = false;
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      ok = playQueue.selectIndex(idx, it);
+      xSemaphoreGive(queueMutex);
+      if (ok) playQueueItem(it);
+    } else if (a == "del" && queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      playQueue.removeAt(idx);
+      xSemaphoreGive(queueMutex);
+      audioEngine.clearPrefetch();
+    } else if (a == "clear" && queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      playQueue.clear();
+      xSemaphoreGive(queueMutex);
+      audioEngine.clearPrefetch();
+    }
     server.send(200, "text/plain", "OK");
   });
 
@@ -566,6 +713,22 @@ void tvLoopTick() {
   bool playingNow = (au.playing && !au.paused);
   controller.updateRuntime(WiFi.status() == WL_CONNECTED, playingNow, au.level, clockPort);
 
+  // 智能后台预缓冲：当前歌稳播 4 秒后，静默把队列下一首云端歌提前拉进 PSRAM / Flash
+  static uint32_t lastPfCheckMs = 0;
+  if (playingNow && au.playStartMs > 0 && (now - au.playStartMs >= 4000) && (now - lastPfCheckMs >= 1200)) {
+    lastPfCheckMs = now;
+    QueueItem nextIt;
+    bool hasNext = false;
+    if (queueMutex) {
+      xSemaphoreTake(queueMutex, portMAX_DELAY);
+      hasNext = playQueue.peekNextForPrefetch(controller.snapshot().playMode, nextIt);
+      xSemaphoreGive(queueMutex);
+    }
+    if (hasNext && nextIt.kind == QueueKind::Cloud) {
+      audioEngine.requestPrefetch(nextIt.ref, nextIt.title);
+    }
+  }
+
   const TvSnapshot& snap = controller.snapshot();
   if (snap.screenOff) return;
 
@@ -623,6 +786,8 @@ void setup() {
 
   storagePort.begin();
   mediaLib.refresh();
+  queueMutex = xSemaphoreCreateMutex();
+  playQueue.load();
 
   tftSurface.init();
   inputAdapter.begin();
@@ -631,10 +796,8 @@ void setup() {
 
   audioEngine.setEqMode(kvStore.getInt("eqMode", 1));
   audioEngine.begin(storagePort.rawFs(), controller.snapshot().volPercent,
-    [](const std::string& curTrack) -> std::string {
-      const std::string& pm = controller.snapshot().playMode;
-      if (pm == "once") return "";
-      return mediaLib.nextTrack(curTrack, pm, 0, esp_random());
+    [](const std::string& curTrack) {
+      playQueueStep(1, true, curTrack);
     });
 
   std::string ssid = kvStore.getString("ssid", "");

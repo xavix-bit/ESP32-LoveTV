@@ -7,6 +7,7 @@
 #include "../firmware/love_mini_tv_web/platform_ports.h"
 #include "../firmware/love_mini_tv_web/tv_controller.h"
 #include "../firmware/love_mini_tv_web/media_library.h"
+#include "../firmware/love_mini_tv_web/play_queue.h"
 #include "../firmware/love_mini_tv_web/display_driver.h"
 #include "../firmware/love_mini_tv_web/screen_compositor.h"
 
@@ -219,9 +220,47 @@ static void testDisplayAndCompositor() {
   std::cout << "[PASS] testDisplayAndCompositor\n";
 }
 
+static void testPlayQueue() {
+  MemStorage st;
+  PlayQueue q(st);
+  assert(q.empty());
+  assert(q.add(QueueKind::Local, "a.mp3", "晴天"));
+  assert(q.add(QueueKind::Cloud, "https://example.com/b.mp3", "七里香"));
+  assert(q.add(QueueKind::Radio, "https://example.com/live", "Lo-Fi 电台"));
+  assert(q.size() == 3);
+
+  // Persistence round-trip
+  PlayQueue q2(st);
+  q2.load();
+  assert(q2.size() == 3);
+  QueueItem cur;
+  assert(q2.selectIndex(0, cur) && cur.kind == QueueKind::Local && cur.title == "晴天");
+
+  // Peek next for prefetch (seq -> cloud track at index 1)
+  QueueItem next;
+  assert(q2.peekNextForPrefetch("seq", next) && next.kind == QueueKind::Cloud && next.ref == "https://example.com/b.mp3");
+  assert(!q2.peekNextForPrefetch("one", next));
+  assert(!q2.peekNextForPrefetch("once", next));
+
+  // Advance seq
+  assert(q2.advance("seq", 1, 0, true, cur) && cur.kind == QueueKind::Cloud);
+  assert(q2.currentIndex() == 1);
+
+  // Remove item before current shifts currentIndex cleanly
+  assert(q2.removeAt(0));
+  assert(q2.currentIndex() == 0);
+  assert(q2.size() == 2);
+  assert(q2.itemsToJson().find("Lo-Fi") != std::string::npos);
+
+  q2.clear();
+  assert(q2.empty() && q2.currentIndex() == -1);
+  std::cout << "[PASS] testPlayQueue\n";
+}
+
 int main() {
   testTvController();
   testMediaLibrary();
+  testPlayQueue();
   testDisplayAndCompositor();
   std::cout << "ALL HOST ARCHITECTURE TESTS PASSED!\n";
   return 0;
