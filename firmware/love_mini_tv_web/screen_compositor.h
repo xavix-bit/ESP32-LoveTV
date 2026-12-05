@@ -99,8 +99,8 @@ public:
       renderClockTopStatus(s);
     }
 
-    char hrBuf[4] = "--", mnBuf[4] = "--", secBuf[6] = "--";
-    char dateBuf[24] = "SYNCING NTP";
+    char hrBuf[12] = "--", mnBuf[12] = "--", secBuf[12] = "--";
+    char dateBuf[36] = "SYNCING NTP";
     static const char* WDAYS[7] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
     if (s.time.valid) {
       snprintf(hrBuf,  sizeof(hrBuf),  "%02d", s.time.hour);
@@ -139,7 +139,7 @@ public:
     }
     if (lastVolShown_ != s.volPercent) {
       lastVolShown_ = s.volPercent;
-      char vTag[12];
+      char vTag[16];
       snprintf(vTag, sizeof(vTag), "VOL %3d%%", s.volPercent);
       gfx_.drawText(246, 152, vTag, C_ROSE, C_CARD2, 1);
     }
@@ -326,7 +326,7 @@ private:
     gfx_.drawTextCenter(95, 76, numBuf, C_CREAM, C_CARD, days >= 1000 ? 4 : 5);
     gfx_.drawTextCenter(95, 122, "DAYS", C_ROSE, C_CARD, 2);
 
-    char mBuf[20], pBuf[8];
+    char mBuf[24], pBuf[16];
     snprintf(mBuf, sizeof(mBuf), "NEXT %dD", nextMile);
     snprintf(pBuf, sizeof(pBuf), "%d%%", milePct);
     gfx_.drawText(24, 145, mBuf, C_CYAN, C_CARD, 1);
@@ -338,7 +338,7 @@ private:
     gfx_.drawRoundCard(186, 32, 122, 144, 14, C_CARD, C_BORDER);
     gfx_.drawCoffeeCup(246, 80, 0, C_CARD);
 
-    char wBuf[16], yBuf[16];
+    char wBuf[24], yBuf[24];
     snprintf(wBuf, sizeof(wBuf), "%d WEEKS", weeks);
     snprintf(yBuf, sizeof(yBuf), "%d.%d YRS", yrs10 / 10, yrs10 % 10);
     gfx_.fillRoundRect(196, 114, 102, 22, 8, C_CARD2);
@@ -351,7 +351,7 @@ private:
     gfx_.fillCircle(308, 206, 7, C_DARK);
     gfx_.drawSakura(38, 206, 6, C_PINK, C_GOLD);
     gfx_.drawSakura(282, 206, 6, C_PINK, C_GOLD);
-    char subBuf[32];
+    char subBuf[48];
     snprintf(subBuf, sizeof(subBuf), "SINCE %s", s.loveDate.c_str());
     gfx_.drawTextCenter(160, 199, subBuf, C_CREAM, C_CARD2, 2);
   }
@@ -361,7 +361,7 @@ private:
     gfx_.drawRoundCard(214, 24, 96, 110, 14, C_CARD, C_BORDER);
     if (s.weatherCode >= 0 && s.weatherTemp > -90.0f) {
       gfx_.drawWeatherIcon(262, 54, s.weatherCode);
-      char tBuf[12];
+      char tBuf[24];
       snprintf(tBuf, sizeof(tBuf), "%.0fC", s.weatherTemp);
       gfx_.drawTextCenter(262, 82, tBuf, C_GOLD, C_CARD, 2);
       gfx_.drawTextCenter(262, 106, weatherLabel(s.weatherCode), C_CREAM, C_CARD, 1);
