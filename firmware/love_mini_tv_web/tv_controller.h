@@ -238,12 +238,12 @@ public:
     if (playModeSavePending_) { playModeSavePending_ = false; kv.putString("playMode", state_.playMode); }
     if (loveDateSavePending_) { loveDateSavePending_ = false; kv.putString("loveDate", state_.loveDate); }
 
-    // 3) OSD expiry
+    // 3) OSD expiry (CH 2/3/5 do targeted bottom restore -> zero full-screen flash!)
     if (state_.osd.active && (int32_t)(nowMs - state_.osd.untilMs) >= 0) {
       state_.osd.active = false;
       state_.osd.barPct = -1;
       res.osdExpired = true;
-      if (state_.channel != 2) dirty_ = true;
+      if (state_.channel != 2 && state_.channel != 3 && state_.channel != 5) dirty_ = true;
     }
 
     // 4) Album slideshow auto-advance

@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.5.0";
+const char* FW_VER = "v2.5.1";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -572,15 +572,16 @@ void tvLoopTick() {
   }
   if (tick.osdExpired) {
     compositor.resetOsdCache();
-    if (snap.channel == 2) compositor.renderClockChannel(snap, false, true);
-    else if (snap.channel == 5) compositor.renderPomodoroChannel(snap, true);
+    if      (snap.channel == 2) compositor.renderClockChannel(snap, false, true);
+    else if (snap.channel == 3) compositor.restoreCafeBottom();
+    else if (snap.channel == 5) compositor.restorePomoBottom(snap);
   }
 
   auto drawJpeg = [](const std::string& p) -> bool {
     return tftSurface.drawJpeg(storagePort.rawFs(), p.c_str());
   };
 
-  // 3) 整页渲染或局部刷新
+  // 3) 整页渲染或局部刷新 (切台后不再弹冗余 CH 0X 遮挡底部，频谱/黑胶 0 延迟立刻动起来！)
   bool needTrans = false;
   if (controller.consumeDirty(needTrans)) {
     if (needTrans) compositor.renderTransition(snap.transStyle, esp_random(), sleepMsCb);
@@ -588,11 +589,6 @@ void tvLoopTick() {
     if (snap.channel == 0) controller.markSlideShown(now);
     if (snap.channel == 2) lastClockMs = now;
     if (snap.channel == 3) lastAnimMs  = now;
-    if (needTrans) {
-      char b[10]; snprintf(b, sizeof(b), "CH 0%d", snap.channel + 1);
-      controller.showTransientOsd(b, now, 2200);
-      compositor.renderOsd(controller.snapshot().osd);
-    }
   } else if (tick.slideAdvance) {
     compositor.renderChannel(snap, mediaLib.photoPathAt(snap.photoIdx), drawJpeg);
   } else if (snap.channel == 2) {

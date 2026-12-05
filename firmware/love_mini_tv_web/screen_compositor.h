@@ -207,6 +207,21 @@ public:
     }
   }
 
+  void restoreCafeBottom() {
+    gfx_.fillRect(14, 184, 292, 44, C_CARD);
+    gfx_.drawRoundCard(24, 188, 272, 30, 12, C_CARD2, C_BORDER);
+    gfx_.drawSakura(42, 203, 5, C_PINK, C_GOLD);
+    gfx_.drawSakura(278, 203, 5, C_PINK, C_GOLD);
+    gfx_.drawTextCenter(160, 196, "SAKURA CAFE", C_CREAM, C_CARD2, 2);
+  }
+
+  void restorePomoBottom(const TvSnapshot& s) {
+    gfx_.fillRect(16, 182, 288, 44, C_CARD);
+    lastPomoRun_ = -1;
+    gfx_.drawTextCenter(160, 206, "DBL-CLICK KNOB: START / PAUSE", C_GRAY, C_CARD, 1);
+    renderPomodoroChannel(s, false);
+  }
+
   void renderCafeChannel(const TvSnapshot&, bool reset) {
     if (reset) {
       gfx_.fillScreen(C_DARK);
