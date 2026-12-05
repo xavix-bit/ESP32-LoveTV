@@ -29,6 +29,7 @@ public:
     state_.volPercent = clampInt(kv.getInt("vol", 45), 0, 100);
     state_.brightness = clampInt(kv.getInt("bri", 85), 10, 100);
     state_.nightMode  = kv.getBool("night", false);
+    state_.nightOverride = kv.getBool("nightOvr", false);
     state_.knobMode   = clampInt(kv.getInt("knobMode", 0), 0, 4);
     state_.slideSec   = clampInt(kv.getInt("slideSec", 10), 0, 300);
     state_.transStyle = clampInt(kv.getInt("trans", 5), 0, 6);
@@ -109,6 +110,7 @@ public:
         state_.nightOverride = true;
         briSavePending_ = true;
         briLastAdjMs_ = nowMs;
+        nightOvrSavePending_ = true;
         act.backlightDirty = true;
         if (!state_.screenOff) {
           char b[16]; snprintf(b, sizeof(b), "BRI %3d%%", state_.brightness);
@@ -119,6 +121,7 @@ public:
         state_.nightMode = (ev.value != 0);
         state_.nightOverride = false;
         nightSavePending_ = true;
+        nightOvrSavePending_ = true;
         act.backlightDirty = true;
         break;
       case TvEventType::WebSetScreenOff:
@@ -200,6 +203,12 @@ public:
       kv.putInt("knobMode", state_.knobMode);
     }
     if (nightSavePending_) { nightSavePending_ = false; kv.putBool("night", state_.nightMode); }
+    if (nightOvrSavePending_) { nightOvrSavePending_ = false; kv.putBool("nightOvr", state_.nightOverride); }
+    // 白天 (07:00~22:59) 自动重置夜间手动覆盖标志，确保次日 23:00 依然自动护眼降亮
+    if (state_.nightOverride && state_.time.valid && state_.time.hour >= 7 && state_.time.hour < 23) {
+      state_.nightOverride = false;
+      kv.putBool("nightOvr", false);
+    }
     if (slideSavePending_) { slideSavePending_ = false; kv.putInt("slideSec", state_.slideSec); }
     if (transSavePending_) { transSavePending_ = false; kv.putInt("trans", state_.transStyle); }
     if (playModeSavePending_) { playModeSavePending_ = false; kv.putString("playMode", state_.playMode); }
@@ -236,7 +245,7 @@ public:
     } else if (state_.nightMode && !state_.nightOverride) {
       LocalTime lt;
       if (clock.localTime(lt) && lt.valid) {
-        if (lt.hour >= 23 || lt.hour < 7) pct = std::min(pct, 15);
+        if (lt.hour >= 23 || lt.hour < 7) pct = std::min(pct, 35); // 柔和舒适夜间护眼亮度 (伽马曲线下清晰不刺眼)
       }
     }
     if (pct <= 0) return 0;
@@ -317,6 +326,7 @@ private:
       state_.nightOverride = true;
       briSavePending_ = true;
       briLastAdjMs_ = nowMs;
+      nightOvrSavePending_ = true;
       osdPendingBar_ = true;
       osdPendingKind_ = 2;
       act.backlightDirty = true;
@@ -360,6 +370,7 @@ private:
   bool knobSavePending_ = false;
   uint32_t knobLastAdjMs_ = 0;
   bool nightSavePending_ = false;
+  bool nightOvrSavePending_ = false;
   bool slideSavePending_ = false;
   bool transSavePending_ = false;
   bool playModeSavePending_ = false;

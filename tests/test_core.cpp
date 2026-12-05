@@ -131,13 +131,15 @@ static void testTvController() {
   ctrl.tick(2500, kv);
   assert(kv.getInt("knobMode", -1) == 1);
 
-  // Night mode clamp + manual brightness override (regression ca569b4)
+  // Night mode clamp (35% -> PWM ~31) + manual brightness override persisted across reboot
   ctrl.dispatch(TvEvent{TvEventType::WebSetNightMode, 1}, 2600);
-  int nightPwm = ctrl.computeBacklightPwm(clk); // 01:30 AM -> clamped to 15%
-  assert(nightPwm < 20);
+  int nightPwm = ctrl.computeBacklightPwm(clk); // 01:30 AM -> clamped to 35%
+  assert(nightPwm > 20 && nightPwm < 45);
   ctrl.dispatch(TvEvent{TvEventType::WebSetBrightness, 90}, 2700);
   int overridePwm = ctrl.computeBacklightPwm(clk);
   assert(overridePwm > 180);
+  ctrl.tick(3800, kv);
+  assert(kv.getBool("nightOvr", false) == true);
 
   // OSD expiry
   auto tr = ctrl.tick(6000, kv);
