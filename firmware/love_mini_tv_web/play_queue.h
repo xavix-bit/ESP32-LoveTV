@@ -188,17 +188,6 @@ public:
     return j;
   }
 
-private:
-  static std::string sanitizeField(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (char c : s) {
-      if (c == '\t' || c == '\r' || c == '\n') out += ' ';
-      else out += c;
-    }
-    return out;
-  }
-
   static std::string escJson(const std::string& s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -206,6 +195,17 @@ private:
       if (c == '\\') out += "\\\\";
       else if (c == '"') out += "\\\"";
       else if ((unsigned char)c < 0x20) out += ' ';
+      else out += c;
+    }
+    return out;
+  }
+
+private:
+  static std::string sanitizeField(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+      if (c == '\t' || c == '\r' || c == '\n') out += ' ';
       else out += c;
     }
     return out;

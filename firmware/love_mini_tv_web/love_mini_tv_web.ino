@@ -410,7 +410,7 @@ void setupWebRoutes() {
     j += "\"idx\":" + String(idx) + ",";
     j += "\"pfReady\":" + String(au.prefetchReady ? "true" : "false") + ",";
     j += "\"pfBusy\":" + String(au.prefetching ? "true" : "false") + ",";
-    j += "\"pfTitle\":\"" + String(MediaLibrary::escapeJson(au.prefetchTitle).c_str()) + "\",";
+    j += "\"pfTitle\":\"" + String(PlayQueue::escJson(au.prefetchTitle).c_str()) + "\",";
     j += "\"items\":" + String(itemsJson.c_str()) + "}";
     server.send(200, "application/json", j);
   });
