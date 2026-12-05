@@ -82,7 +82,7 @@ public:
         }
         break;
       case TvEventType::WebSetChannel:
-        state_.channel = clampInt(ev.value, 0, 3);
+        state_.channel = clampInt(ev.value, 0, 4);
         staticTransReq_ = true;
         dirty_ = true;
         break;
@@ -347,7 +347,7 @@ private:
     } else {
       if (nowMs - lastDiscreteMs_ > 450) {
         lastDiscreteMs_ = nowMs;
-        state_.channel = (state_.channel + (steps > 0 ? 1 : 3)) % 4;
+        state_.channel = (state_.channel + (steps > 0 ? 1 : 4)) % 5;
         staticTransReq_ = true;
         dirty_ = true;
       }

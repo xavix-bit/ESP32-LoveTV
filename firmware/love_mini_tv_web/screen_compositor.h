@@ -65,8 +65,10 @@ public:
       renderCalendarChannel(s);
     } else if (s.channel == 2) {
       renderClockChannel(s, true, false);
-    } else {
+    } else if (s.channel == 3) {
       renderCafeChannel(s, true);
+    } else {
+      renderTodoChannel(drawJpeg);
     }
   }
 
@@ -300,6 +302,26 @@ private:
     gfx_.drawCameraIcon(160, 92);
     gfx_.drawTextCenter(160, 142, "POLAROID ALBUM", C_CREAM, C_CARD, 2);
     gfx_.drawTextCenter(160, 174, "UPLOAD AT LOVETV.LOCAL", C_CYAN, C_CARD, 2);
+  }
+
+  void renderTodoChannel(const JpegRenderer& drawJpeg) {
+    if (drawJpeg && drawJpeg("/todo_card.jpg")) return;
+    gfx_.fillScreen(C_DARK);
+    gfx_.drawRoundCard(12, 12, 296, 216, 16, C_CARD, C_BORDER);
+    gfx_.fillRoundRect(13, 13, 294, 34, 14, C_PINK);
+    gfx_.fillRect(13, 32, 294, 15, C_PINK);
+    gfx_.drawSakura(32, 30, 5, C_WHITE, C_GOLD);
+    gfx_.drawText(46, 23, "CAFE TO-DO LIST", C_WHITE, C_PINK, 2);
+    gfx_.fillRoundRect(246, 22, 50, 16, 6, C_PINK_DK);
+    gfx_.drawTextCenter(271, 26, "CH 05", C_ROSE, C_PINK_DK, 1);
+
+    for (int i = 0; i < 3; i++) {
+      int ry = 66 + i * 42;
+      gfx_.drawRoundCard(28, ry, 264, 32, 10, C_CARD2, C_BORDER);
+      gfx_.drawRoundCard(38, ry + 7, 18, 18, 5, C_WHITE, C_PINK);
+      gfx_.fillRoundRect(66, ry + 13, 150 - i * 24, 6, 3, C_DIM);
+    }
+    gfx_.drawTextCenter(160, 202, "ADD TASKS AT LOVETV.LOCAL", C_CYAN, C_CARD, 1);
   }
 
   void renderCalendarChannel(const TvSnapshot& s) {

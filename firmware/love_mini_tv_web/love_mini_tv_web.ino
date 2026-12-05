@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.3.1";
+const char* FW_VER = "v2.4.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -325,6 +325,19 @@ void setupWebRoutes() {
     server.send(200, "text/plain", "OK");
   });
 
+  server.on("/api/todos", HTTP_GET, []() {
+    std::string body;
+    if (!storagePort.readFile("/todos.json", body) || body.empty()) body = "[]";
+    server.send(200, "application/json", body.c_str());
+  });
+
+  server.on("/api/todos", HTTP_POST, []() {
+    String body = server.arg("plain");
+    if (body.length() == 0) body = "[]";
+    storagePort.writeFile("/todos.json", body.c_str());
+    server.send(200, "text/plain", "OK");
+  });
+
   server.on("/api/tv", HTTP_GET, []() {
     if (server.hasArg("ch")) {
       TvEvent ev; ev.type = TvEventType::WebSetChannel; ev.value = server.arg("ch").toInt();
@@ -390,18 +403,26 @@ void setupWebRoutes() {
       if (!fs) return;
       if (up.status == UPLOAD_FILE_START) {
         String dir = server.arg("dir");
-        if (dir != "/music" && dir != "/photos") dir = "/music";
-        uploadMusicFile  = (dir == "/music") ? up.filename : "";
-        uploadMusicTitle = server.arg("title");
-        uploadFile = fs->open(dir + "/" + up.filename, "w");
+        if (dir == "/todo") {
+          uploadMusicFile = "";
+          uploadMusicTitle = "";
+          uploadFile = fs->open("/todo_card.jpg", "w");
+        } else {
+          if (dir != "/music" && dir != "/photos") dir = "/music";
+          uploadMusicFile  = (dir == "/music") ? up.filename : "";
+          uploadMusicTitle = server.arg("title");
+          uploadFile = fs->open(dir + "/" + up.filename, "w");
+        }
       } else if (up.status == UPLOAD_FILE_WRITE) {
         if (uploadFile) uploadFile.write(up.buf, up.currentSize);
       } else if (up.status == UPLOAD_FILE_END) {
         if (uploadFile) uploadFile.close();
-        if (uploadMusicFile.length() > 0 && uploadMusicTitle.length() > 0) {
-          mediaLib.renameTrack(uploadMusicFile.c_str(), uploadMusicTitle.c_str());
-        } else {
-          mediaLib.refresh();
+        if (server.arg("dir") != "/todo") {
+          if (uploadMusicFile.length() > 0 && uploadMusicTitle.length() > 0) {
+            mediaLib.renameTrack(uploadMusicFile.c_str(), uploadMusicTitle.c_str());
+          } else {
+            mediaLib.refresh();
+          }
         }
         dispatchEvent(TvEvent{TvEventType::ForceRedraw});
       }

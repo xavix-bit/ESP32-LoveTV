@@ -303,7 +303,8 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
         <button class="ch-chip" onclick="setCh(0)">相册</button>
         <button class="ch-chip" onclick="setCh(1)">纪念日</button>
         <button class="ch-chip" onclick="setCh(2)">时钟天气</button>
-        <button class="ch-chip" onclick="setCh(3)">爱心</button>
+        <button class="ch-chip" onclick="setCh(3)">咖啡馆</button>
+        <button class="ch-chip" onclick="setCh(4)">待办</button>
       </div>
       <div class="row m-only" style="gap:6px">
         <button class="btn sec" style="padding:6px 9px" onclick="toggleTheme()" aria-label="切换主题"><svg class="ic"><use href="#i-moon"/></svg></button>
@@ -381,7 +382,8 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="btn sec" onclick="setCh(0)"><svg class="ic"><use href="#i-image"/></svg>相册</button>
             <button class="btn sec" onclick="setCh(1)"><svg class="ic"><use href="#i-heart"/></svg>纪念日</button>
             <button class="btn sec" onclick="setCh(2)"><svg class="ic"><use href="#i-clock"/></svg>时钟</button>
-            <button class="btn sec" onclick="setCh(3)"><svg class="ic"><use href="#i-sparkle"/></svg>爱心</button>
+            <button class="btn sec" onclick="setCh(3)"><svg class="ic"><use href="#i-sparkle"/></svg>咖啡馆</button>
+            <button class="btn sec" onclick="setCh(4)"><svg class="ic"><use href="#i-card"/></svg>待办</button>
           </div>
           <div class="row">
             <button class="btn" onclick="ctrl('toggle')"><svg class="ic"><use href="#i-play"/></svg>播放/暂停</button>
@@ -398,6 +400,19 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="seg-tab" data-l="3" onclick="setLamp(3)">亮白手电</button>
           </div>
         </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-card"/></svg>待办手账 (CH 05)</h3>
+          <span class="muted mono" id="todoStat">0 / 0 已完成</span>
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <input type="text" id="todoIn" placeholder="写一条今天的待办（支持中文）..." style="flex:1" onkeydown="if(event.key==='Enter')addTodo()">
+          <button class="btn" onclick="addTodo()">添加并同步</button>
+        </div>
+        <div id="todoList" class="col-stack" style="gap:7px"></div>
+        <canvas id="todoCanvas" width="320" height="240" style="display:none"></canvas>
       </div>
 
       <div class="card quote-card">
@@ -710,7 +725,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 <script>
 const $=id=>document.getElementById(id);
 const TITLES={home:'概览仪表盘',photos:'相册与情话卡',music:'音乐电台',display:'屏幕与天气',system:'网络与云OTA'};
-const CH_NAMES=['相册','纪念日','时钟天气','爱心'];
+const CH_NAMES=['相册','纪念日','时钟天气','咖啡馆','待办手账'];
 let curTab='home', curTpl=0, cardImg=null, wifiNets=[], wifiScanned=false, cloudBinUrl='', lastState={};
 
 function toast(msg){
@@ -1299,7 +1314,102 @@ function upOta(){
   const fd=new FormData(); fd.append('update',f,f.name); xhr.send(fd);
 }
 
-drawCard(); refresh(); setInterval(refresh,4000);
+let todos=[];
+async function loadTodos(){
+  try{
+    const r=await fetch('/api/todos');
+    if(r.ok){ const arr=await r.json(); if(Array.isArray(arr)) todos=arr; }
+  }catch(e){}
+  renderTodoUI();
+}
+function renderTodoUI(){
+  const done=todos.filter(t=>t.d).length;
+  const st=$('todoStat'); if(st) st.textContent=`${done} / ${todos.length} 已完成`;
+  const box=$('todoList'); if(!box) return;
+  box.innerHTML=todos.length?todos.map((t,i)=>`
+    <div class="row" style="justify-content:space-between;background:var(--sub-bg);padding:8px 10px;border-radius:10px;border:1px solid var(--border)">
+      <label class="row" style="gap:8px;cursor:pointer;flex:1;min-width:0">
+        <input type="checkbox" ${t.d?'checked':''} onchange="toggleTodo(${i})" style="width:16px;height:16px;accent-color:var(--pri)">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${t.d?'text-decoration:line-through;opacity:.55':''}">${esc(t.t)}</span>
+      </label>
+      <button class="btn sec" style="padding:3px 8px;font-size:12px" onclick="delTodo(${i})">删除</button>
+    </div>`).join(''):'<div class="muted" style="font-size:12px">还没有待办，添一条自动同步到小电视 CH 05 吧</div>';
+}
+async function syncTodosToTv(){
+  await fetch('/api/todos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(todos)});
+  const cv=$('todoCanvas'), ctx=cv.getContext('2d');
+  // 樱花咖啡馆手账风 320x240 高清中文卡片
+  ctx.fillStyle='#FBF4EE'; ctx.fillRect(0,0,320,240);
+  const rr=(x,y,w,h,r)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);};
+  ctx.fillStyle='#FFF9F5'; ctx.strokeStyle='#F3CCD6'; ctx.lineWidth=2;
+  rr(10,10,300,220,16); ctx.fill(); ctx.stroke();
+  // 顶部粉白条纹咖啡馆标题栏
+  ctx.fillStyle='#FF7FA8'; rr(11,11,298,42,14); ctx.fill();
+  ctx.fillRect(11,32,298,21);
+  ctx.fillStyle='#FFFFFF'; ctx.font='bold 17px "Microsoft YaHei","PingFang SC",sans-serif';
+  ctx.fillText('CAFE TO-DO · 待办手账', 24, 38);
+  const done=todos.filter(t=>t.d).length, total=todos.length;
+  ctx.fillStyle='#FFD9E4'; rr(238,20,60,22,11); ctx.fill();
+  ctx.fillStyle='#F33A7B'; ctx.font='bold 13px monospace'; ctx.textAlign='center';
+  ctx.fillText(`${done}/${total}`, 268, 35); ctx.textAlign='left';
+  // 进度条
+  ctx.fillStyle='#EBD9D2'; rr(22,60,276,6,3); ctx.fill();
+  if(total>0 && done>0){ ctx.fillStyle='#FF7FA8'; rr(22,60,Math.max(8,276*done/total),6,3); ctx.fill(); }
+  // 最多展示 5 条待办 (优先未完成)
+  const list=[...todos.filter(t=>!t.d), ...todos.filter(t=>t.d)].slice(0,5);
+  if(!list.length){
+    ctx.fillStyle='#9A6B55'; ctx.font='15px "Microsoft YaHei",sans-serif'; ctx.textAlign='center';
+    ctx.fillText('今天暂时没有待办，轻松一下吧 ~', 160, 145); ctx.textAlign='left';
+  }else{
+    list.forEach((it,idx)=>{
+      const y=74+idx*30;
+      ctx.fillStyle=it.d?'#FBF4EE':'#FCE8EE'; ctx.strokeStyle='#F3CCD6'; ctx.lineWidth=1;
+      rr(20,y,280,25,8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle=it.d?'#F33A7B':'#FFFFFF'; ctx.strokeStyle='#FF7FA8'; ctx.lineWidth=1.5;
+      rr(28,y+5,15,15,4); ctx.fill(); ctx.stroke();
+      if(it.d){
+        ctx.strokeStyle='#FFFFFF'; ctx.lineWidth=2;
+        ctx.beginPath(); ctx.moveTo(31,y+12); ctx.lineTo(34,y+16); ctx.lineTo(40,y+9); ctx.stroke();
+      }
+      ctx.fillStyle=it.d?'#A58F86':'#5A3A2E';
+      ctx.font=(it.d?'13px':'bold 14px')+' "Microsoft YaHei","PingFang SC",sans-serif';
+      const txt=it.t.length>16?it.t.slice(0,16)+'…':it.t;
+      ctx.fillText(txt, 50, y+17);
+      if(it.d){
+        const tw=ctx.measureText(txt).width;
+        ctx.strokeStyle='#A58F86'; ctx.lineWidth=1.2;
+        ctx.beginPath(); ctx.moveTo(50,y+13); ctx.lineTo(50+tw,y+13); ctx.stroke();
+      }
+    });
+  }
+  const blob=await new Promise(res=>cv.toBlob(res,'image/jpeg',0.88));
+  const fd=new FormData(); fd.append('file',blob,'todo_card.jpg');
+  await fetch('/api/upload?dir=/todo',{method:'POST',body:fd});
+  setTimeout(snapScreen,450);
+}
+async function addTodo(){
+  const inp=$('todoIn'), v=(inp.value||'').trim();
+  if(!v) return;
+  todos.unshift({t:v,d:false});
+  inp.value='';
+  renderTodoUI();
+  await syncTodosToTv();
+  toast('已添加并同步到小电视 CH 05');
+}
+async function toggleTodo(i){
+  if(!todos[i]) return;
+  todos[i].d=!todos[i].d;
+  renderTodoUI();
+  await syncTodosToTv();
+}
+async function delTodo(i){
+  todos.splice(i,1);
+  renderTodoUI();
+  await syncTodosToTv();
+  toast('已删除待办');
+}
+
+drawCard(); loadTodos(); refresh(); setInterval(refresh,4000);
 </script>
 </body>
 </html>

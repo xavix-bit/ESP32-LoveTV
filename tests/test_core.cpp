@@ -194,7 +194,7 @@ static void testDisplayAndCompositor() {
   for (int t = 0; t < 5; t++) {
     comp.renderTransition(t, (uint32_t)t);
   }
-  for (int ch = 0; ch < 4; ch++) {
+  for (int ch = 0; ch < 5; ch++) {
     snap.channel = ch;
     comp.renderChannel(snap, "", nullptr);
   }
