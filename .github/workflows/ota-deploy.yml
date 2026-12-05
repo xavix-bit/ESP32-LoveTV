@@ -19,6 +19,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run native host architecture tests (C++17)
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -Werror tests/test_core.cpp -o test_core
+          ./test_core
+
       - name: Setup Arduino CLI
         uses: arduino/setup-arduino-cli@v2
 

@@ -1,0 +1,466 @@
+#pragma once
+#ifdef ARDUINO
+#include <Arduino.h>
+#include <FS.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <ESP_I2S.h>
+#include <math.h>
+#include <string>
+#include <functional>
+
+#define MINIMP3_IMPLEMENTATION
+#define MINIMP3_ONLY_MP3
+#include "minimp3.h"
+
+// ============================================================================
+// AudioEngine (Deep Module — Candidate 3)
+// FreeRTOS command queue + single PCM pipeline (downmix, gain, peak meter, I2S)
+// Zero spinlock allocations; vTaskDelay(1) preload yield prevents loop starvation.
+// ============================================================================
+
+struct AudioStatus {
+  bool playing = false;
+  bool paused  = false;
+  int  level   = 0;
+  std::string track;
+  std::string radioTitle;
+};
+
+class AudioEngine {
+public:
+  static constexpr int PIN_LRCLK = 15;
+  static constexpr int PIN_BCLK  = 16;
+  static constexpr int PIN_DIN   = 17;
+
+  using NextTrackFn = std::function<std::string(const std::string& curTrack)>;
+
+  void begin(fs::FS* storage, int initialVol, NextTrackFn onNaturalEnd) {
+    storage_ = storage;
+    volPercent_ = constrain(initialVol, 0, 100);
+    onNaturalEnd_ = onNaturalEnd;
+    cmdMutex_    = xSemaphoreCreateMutex();
+    statusMutex_ = xSemaphoreCreateMutex();
+    setI2SRate(44100);
+    xTaskCreatePinnedToCore(taskEntry, "audioEngine", 24576, this, 2, nullptr, 1);
+  }
+
+  void setVolume(int pct) { volPercent_ = constrain(pct, 0, 100); }
+  int  volume() const { return volPercent_; }
+
+  void playFile(const std::string& fname) {
+    if (fname.empty() || !cmdMutex_) return;
+    xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+    reqFile_ = fname;
+    reqUrl_.clear();
+    if (reqMemBuf_) { free(reqMemBuf_); reqMemBuf_ = nullptr; reqMemLen_ = 0; }
+    reqMemReady_ = false;
+    stopFlag_ = false;
+    paused_ = false;
+    xSemaphoreGive(cmdMutex_);
+  }
+
+  void playRadio(const std::string& url, const std::string& title) {
+    if (url.size() < 8 || !cmdMutex_) return;
+    xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+    reqUrl_ = url;
+    reqRadioTitle_ = title.empty() ? "网络电台" : title;
+    reqFile_.clear();
+    if (reqMemBuf_) { free(reqMemBuf_); reqMemBuf_ = nullptr; reqMemLen_ = 0; }
+    reqMemReady_ = false;
+    stopFlag_ = false;
+    paused_ = false;
+    xSemaphoreGive(cmdMutex_);
+  }
+
+  void playMemoryBuffer(uint8_t* psramBuf, size_t len, const std::string& title) {
+    if (!psramBuf || len < 128 || !cmdMutex_) { if (psramBuf) free(psramBuf); return; }
+    xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+    if (reqMemBuf_) free(reqMemBuf_);
+    reqMemBuf_   = psramBuf;
+    reqMemLen_   = len;
+    reqMemTitle_ = title.empty() ? "云端歌曲" : title;
+    reqMemReady_ = true;
+    reqFile_.clear();
+    reqUrl_.clear();
+    stopFlag_ = false;
+    paused_ = false;
+    xSemaphoreGive(cmdMutex_);
+  }
+
+  void togglePause() {
+    if (isPlaying_) paused_ = !paused_;
+  }
+
+  void stop() { stopFlag_ = true; }
+  void beep() { stopFlag_ = true; beepFlag_ = true; }
+
+  AudioStatus status() const {
+    AudioStatus st;
+    if (statusMutex_) {
+      xSemaphoreTake(statusMutex_, portMAX_DELAY);
+      st.playing    = isPlaying_;
+      st.paused     = paused_;
+      st.level      = audioLevel_;
+      st.track      = curTrack_;
+      st.radioTitle = curRadioTitle_;
+      xSemaphoreGive(statusMutex_);
+    }
+    return st;
+  }
+
+private:
+  static void taskEntry(void* arg) { static_cast<AudioEngine*>(arg)->run(); }
+
+  void setStatus(bool playing, const std::string& track, const std::string& rTitle) {
+    if (!statusMutex_) return;
+    xSemaphoreTake(statusMutex_, portMAX_DELAY);
+    isPlaying_ = playing;
+    curTrack_ = track;
+    curRadioTitle_ = rTitle;
+    if (!playing) { paused_ = false; audioLevel_ = 0; }
+    xSemaphoreGive(statusMutex_);
+  }
+
+  bool hasPendingReq() const {
+    if (!cmdMutex_) return false;
+    xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+    bool r = (!reqFile_.empty() || !reqUrl_.empty() || reqMemReady_);
+    xSemaphoreGive(cmdMutex_);
+    return r;
+  }
+
+  void setI2SRate(int rate) {
+    if (rate <= 0) rate = 44100;
+    if (sampleRate_ == rate) return;
+    if (sampleRate_ != 0) i2s_.end();
+    i2s_.setPins(PIN_BCLK, PIN_LRCLK, PIN_DIN);
+    i2s_.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
+    sampleRate_ = rate;
+  }
+
+  void flushSilence(size_t samples = 512) {
+    memset(monoOut_, 0, samples * sizeof(int16_t));
+    if (sampleRate_ != 0) i2s_.write((uint8_t*)monoOut_, samples * sizeof(int16_t));
+  }
+
+  bool waitIfPaused() {
+    if (!paused_) return false;
+    flushSilence(512);
+    audioLevel_ = 0;
+    vTaskDelay(pdMS_TO_TICKS(30));
+    return true;
+  }
+
+  // Single unified PCM pipeline: stereo->mono downmix, volume gain, peak meter, I2S write
+  void writeDecodedPcm(int samples, int hz, int channels) {
+    if (samples <= 0) return;
+    setI2SRate(hz);
+    float gain = (volPercent_ / 100.0f) * 0.72f;
+    int32_t peak = 0;
+    if (channels == 2) {
+      for (int i = 0; i < samples; i++) {
+        int32_t m = ((int32_t)pcmBuf_[i * 2] + (int32_t)pcmBuf_[i * 2 + 1]) >> 1;
+        int32_t a = abs(m); if (a > peak) peak = a;
+        monoOut_[i] = (int16_t)(m * gain);
+      }
+    } else {
+      for (int i = 0; i < samples; i++) {
+        int32_t a = abs((int32_t)pcmBuf_[i]); if (a > peak) peak = a;
+        monoOut_[i] = (int16_t)(pcmBuf_[i] * gain);
+      }
+    }
+    int lvl = constrain((int)(peak * 115 / 32767), 0, 100);
+    audioLevel_ = (audioLevel_ * 2 + lvl * 3) / 5;
+    i2s_.write((uint8_t*)monoOut_, samples * sizeof(int16_t));
+  }
+
+  size_t skipId3(const uint8_t* buf, size_t len) {
+    if (len >= 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3') {
+      uint32_t tag = ((buf[6] & 0x7F) << 21) | ((buf[7] & 0x7F) << 14) |
+                     ((buf[8] & 0x7F) << 7)  |  (buf[9] & 0x7F);
+      return min(len, (size_t)(10 + tag));
+    }
+    return 0;
+  }
+
+  void playMp3FromBuffer(const uint8_t* buf, size_t len) {
+    if (!buf || len < 128) return;
+    mp3dec_init(&mp3d_);
+    size_t pos = skipId3(buf, len);
+    while (pos < len && !stopFlag_ && !hasPendingReq()) {
+      if (waitIfPaused()) continue;
+      mp3dec_frame_info_t info;
+      int avail = (int)min((size_t)8192, len - pos);
+      int samples = mp3dec_decode_frame(&mp3d_, buf + pos, avail, pcmBuf_, &info);
+      if (info.frame_bytes > 0) pos += info.frame_bytes;
+      else break;
+      writeDecodedPcm(samples, info.hz, info.channels);
+    }
+  }
+
+  void playMp3File(File& f) {
+    size_t fileSize = f.size();
+    uint8_t hdr[10];
+    size_t skip = 0;
+    if (f.read(hdr, 10) == 10) skip = skipId3(hdr, 10);
+    f.seek(skip);
+    size_t dataLen = (fileSize > skip) ? (fileSize - skip) : 0;
+    if (dataLen == 0) return;
+
+    uint8_t* psBuf = (psramFound() && dataLen <= 6 * 1024 * 1024) ? (uint8_t*)ps_malloc(dataLen) : nullptr;
+    if (psBuf) {
+      size_t got = 0;
+      while (got < dataLen && !stopFlag_ && !hasPendingReq()) {
+        size_t r = f.read(psBuf + got, min((size_t)16384, dataLen - got));
+        if (r == 0) break;
+        got += r;
+        vTaskDelay(1);
+      }
+      f.close();
+      playMp3FromBuffer(psBuf, got);
+      free(psBuf);
+      return;
+    }
+
+    mp3dec_init(&mp3d_);
+    size_t bufFill = 0;
+    while (!stopFlag_ && !hasPendingReq()) {
+      if (waitIfPaused()) continue;
+      if (bufFill < 2048 && f.available()) {
+        bufFill += f.read(mp3InBuf_ + bufFill, sizeof(mp3InBuf_) - bufFill);
+      }
+      if (bufFill == 0) break;
+      mp3dec_frame_info_t info;
+      int samples = mp3dec_decode_frame(&mp3d_, mp3InBuf_, bufFill, pcmBuf_, &info);
+      if (info.frame_bytes > 0) {
+        bufFill -= info.frame_bytes;
+        if (bufFill > 0) memmove(mp3InBuf_, mp3InBuf_ + info.frame_bytes, bufFill);
+      } else {
+        if (!f.available()) break;
+        bufFill = 0;
+        continue;
+      }
+      writeDecodedPcm(samples, info.hz, info.channels);
+    }
+  }
+
+  void playWavFile(File& f) {
+    uint8_t hdr[44];
+    int sr = 16000;
+    if (f.read(hdr, 44) == 44) {
+      uint32_t rate = hdr[24] | (hdr[25] << 8) | (hdr[26] << 16) | (hdr[27] << 24);
+      if (rate >= 8000 && rate <= 48000) sr = rate;
+    }
+    while (f.available() && !stopFlag_ && !hasPendingReq()) {
+      if (waitIfPaused()) continue;
+      size_t n = f.read((uint8_t*)pcmBuf_, 512 * sizeof(int16_t));
+      if (n == 0) break;
+      writeDecodedPcm((int)(n / 2), sr, 1);
+    }
+  }
+
+  void playRadioStream(const std::string& url) {
+    if (WiFi.status() != WL_CONNECTED) return;
+    mp3dec_init(&mp3d_);
+
+    HTTPClient http;
+    WiFiClient plainClient;
+    WiFiClientSecure secClient;
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.setTimeout(10000);
+
+    bool ok = false;
+    if (url.rfind("https://", 0) == 0) {
+      secClient.setInsecure();
+      ok = http.begin(secClient, url.c_str());
+    } else {
+      ok = http.begin(plainClient, url.c_str());
+    }
+    if (!ok) return;
+
+    http.addHeader("User-Agent", "ESP32-LoveTV/2.0");
+    if (http.GET() != 200) { http.end(); return; }
+
+    const size_t RING_CAP = psramFound() ? (128 * 1024) : sizeof(mp3InBuf_);
+    uint8_t* ring = psramFound() ? (uint8_t*)ps_malloc(RING_CAP) : nullptr;
+    bool ownRing = (ring != nullptr);
+    if (!ring) ring = mp3InBuf_;
+
+    WiFiClient* stream = http.getStreamPtr();
+    size_t rHead = 0, rTail = 0, rCount = 0;
+    uint32_t lastDataMs = millis();
+    bool buffering = true;
+    const size_t PREBUF = ownRing ? 24576 : 6144;
+
+    auto pushNet = [&]() {
+      int avail = stream->available();
+      while (avail > 0 && rCount < RING_CAP - 512) {
+        size_t toRead = min((size_t)avail, min(RING_CAP - rHead, RING_CAP - rCount));
+        toRead = min(toRead, (size_t)4096);
+        size_t r = stream->readBytes(ring + rHead, toRead);
+        if (r == 0) break;
+        rHead = (rHead + r) % RING_CAP;
+        rCount += r;
+        avail -= (int)r;
+        lastDataMs = millis();
+      }
+    };
+
+    uint8_t frameWin[4096];
+    while (!stopFlag_ && !hasPendingReq()) {
+      pushNet();
+      if (waitIfPaused()) { lastDataMs = millis(); continue; }
+      if (buffering) {
+        flushSilence(256);
+        audioLevel_ = 0;
+        if (rCount >= PREBUF) { buffering = false; continue; }
+        if (!http.connected() && rCount < 2048) break;
+        if (millis() - lastDataMs > 12000) break;
+        vTaskDelay(pdMS_TO_TICKS(15));
+        continue;
+      }
+      if (rCount < 2048) {
+        if (!http.connected()) break;
+        buffering = true;
+        continue;
+      }
+      size_t winLen = min(sizeof(frameWin), rCount);
+      size_t p1 = min(winLen, RING_CAP - rTail);
+      memcpy(frameWin, ring + rTail, p1);
+      if (winLen > p1) memcpy(frameWin + p1, ring, winLen - p1);
+
+      mp3dec_frame_info_t info;
+      int samples = mp3dec_decode_frame(&mp3d_, frameWin, (int)winLen, pcmBuf_, &info);
+      if (info.frame_bytes > 0) {
+        size_t n = min((size_t)info.frame_bytes, rCount);
+        rTail = (rTail + n) % RING_CAP;
+        rCount -= n;
+      } else {
+        size_t skip = 1;
+        while (skip + 1 < winLen && !(frameWin[skip] == 0xFF && (frameWin[skip + 1] & 0xE0) == 0xE0)) skip++;
+        size_t n = min(skip, rCount);
+        rTail = (rTail + n) % RING_CAP;
+        rCount -= n;
+        continue;
+      }
+      writeDecodedPcm(samples, info.hz, info.channels);
+    }
+
+    if (ownRing) free(ring);
+    http.end();
+  }
+
+  void playBeep() {
+    setI2SRate(44100);
+    const int sr = 44100, total = sr / 4;
+    int16_t b[256];
+    int done = 0;
+    float gain = (volPercent_ / 100.0f) * 8000.0f;
+    while (done < total) {
+      int n = min(256, total - done);
+      for (int i = 0; i < n; i++) {
+        int idx = done + i;
+        float env = (idx < 400) ? (idx / 400.0f) : ((idx > total - 800) ? max(0.0f, (total - idx) / 800.0f) : 1.0f);
+        b[i] = (int16_t)(sinf(2.0f * PI * 880.0f * idx / sr) * env * gain);
+      }
+      i2s_.write((uint8_t*)b, n * sizeof(int16_t));
+      done += n;
+    }
+    flushSilence(256);
+  }
+
+  void run() {
+    for (;;) {
+      if (beepFlag_) { beepFlag_ = false; playBeep(); }
+
+      std::string file, url, rTitle, mTitle;
+      uint8_t* mBuf = nullptr;
+      size_t mLen = 0;
+
+      xSemaphoreTake(cmdMutex_, portMAX_DELAY);
+      if (reqMemReady_ && reqMemBuf_) {
+        mBuf = reqMemBuf_; mLen = reqMemLen_; mTitle = reqMemTitle_;
+        reqMemBuf_ = nullptr; reqMemLen_ = 0; reqMemReady_ = false;
+        stopFlag_ = false; paused_ = false;
+      } else if (!reqUrl_.empty()) {
+        url = reqUrl_; rTitle = reqRadioTitle_;
+        reqUrl_.clear(); reqRadioTitle_.clear();
+        stopFlag_ = false; paused_ = false;
+      } else if (!reqFile_.empty()) {
+        file = reqFile_;
+        reqFile_.clear();
+        stopFlag_ = false; paused_ = false;
+      }
+      xSemaphoreGive(cmdMutex_);
+
+      if (mBuf) {
+        setStatus(true, "RADIO", mTitle);
+        playMp3FromBuffer(mBuf, mLen);
+        free(mBuf);
+        flushSilence();
+        setStatus(false, stopFlag_ ? "" : "RADIO", stopFlag_ ? "" : mTitle);
+        continue;
+      }
+      if (!url.empty()) {
+        setStatus(true, "RADIO", rTitle);
+        playRadioStream(url);
+        flushSilence();
+        setStatus(false, stopFlag_ ? "" : "RADIO", stopFlag_ ? "" : rTitle);
+        continue;
+      }
+      if (file.empty() || !storage_) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+        continue;
+      }
+
+      std::string full = "/music/" + file;
+      File f = storage_->open(full.c_str(), "r");
+      if (!f) continue;
+
+      setStatus(true, file, "");
+      bool isMp3 = (file.size() >= 4 &&
+                    (file.substr(file.size() - 4) == ".mp3" || file.substr(file.size() - 4) == ".MP3"));
+      if (isMp3) playMp3File(f);
+      else       playWavFile(f);
+      f.close();
+      flushSilence();
+
+      bool naturalEnd = (!stopFlag_ && !hasPendingReq());
+      setStatus(false, stopFlag_ ? "" : file, "");
+
+      if (naturalEnd && onNaturalEnd_) {
+        std::string next = onNaturalEnd_(file);
+        if (!next.empty()) playFile(next);
+        else setStatus(false, "", "");
+      }
+    }
+  }
+
+  fs::FS* storage_ = nullptr;
+  I2SClass i2s_;
+  int sampleRate_ = 0;
+  volatile int volPercent_ = 45;
+  volatile bool isPlaying_ = false;
+  volatile bool paused_    = false;
+  volatile bool stopFlag_  = false;
+  volatile bool beepFlag_  = false;
+  volatile int audioLevel_ = 0;
+
+  SemaphoreHandle_t cmdMutex_    = nullptr;
+  SemaphoreHandle_t statusMutex_ = nullptr;
+  std::string reqFile_, reqUrl_, reqRadioTitle_, reqMemTitle_;
+  uint8_t* reqMemBuf_ = nullptr;
+  size_t   reqMemLen_ = 0;
+  bool     reqMemReady_ = false;
+
+  std::string curTrack_, curRadioTitle_;
+  NextTrackFn onNaturalEnd_;
+
+  mp3dec_t mp3d_;
+  uint8_t  mp3InBuf_[16384];
+  int16_t  pcmBuf_[MINIMP3_MAX_SAMPLES_PER_FRAME];
+  int16_t  monoOut_[MINIMP3_MAX_SAMPLES_PER_FRAME];
+};
+#endif
