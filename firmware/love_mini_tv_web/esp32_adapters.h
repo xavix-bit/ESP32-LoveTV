@@ -130,7 +130,7 @@ namespace enc_isr_detail {
      0,  1, -1,  0
   };
 
-  inline void IRAM_ATTR onEdge() {
+  static void IRAM_ATTR onEdge() {
     uint32_t in = REG_READ(GPIO_IN_REG);
     uint8_t s = (((in >> PIN_A) & 1U) << 1) | ((in >> PIN_B) & 1U);
     portENTER_CRITICAL_ISR(&mux);
