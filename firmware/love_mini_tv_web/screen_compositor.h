@@ -349,7 +349,7 @@ public:
       // 顶部状态栏
       gfx_.drawSakura(18, 12, 4, C_PINK, C_GOLD);
       gfx_.drawText(28, 9, "POMODORO / CAFE", C_CYAN, C_DARK, 1);
-      char dBuf[16];
+      char dBuf[24];
       snprintf(dBuf, sizeof(dBuf), "DONE: %d", s.pomoCompleted);
       gfx_.fillRoundRect(184, 5, 66, 15, 6, C_CARD2);
       gfx_.drawTextCenter(217, 9, dBuf, C_CREAM, C_CARD2, 1);
@@ -379,13 +379,13 @@ public:
     int mm = rem / 60, ss = rem % 60;
     if (mm != lastPomoMin_) {
       lastPomoMin_ = mm;
-      char b[8]; snprintf(b, sizeof(b), "%02d", mm);
+      char b[16]; snprintf(b, sizeof(b), "%02d", mm);
       gfx_.drawTextCenter(90, 90, b, C_CREAM, C_CARD2, 5);
       gfx_.fillRect(38, 107, 104, 2, C_CARD);
     }
     if (ss != lastPomoSec_) {
       lastPomoSec_ = ss;
-      char b[8]; snprintf(b, sizeof(b), "%02d", ss);
+      char b[16]; snprintf(b, sizeof(b), "%02d", ss);
       gfx_.drawTextCenter(230, 90, b, C_CREAM, C_CARD2, 5);
       gfx_.fillRect(178, 107, 104, 2, C_CARD);
     }
