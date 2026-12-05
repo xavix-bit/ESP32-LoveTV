@@ -58,6 +58,8 @@ public:
         if (wakeIfOff(act)) break;
         if (state_.knobMode == 4) {
           cyclePlayMode(nowMs, act);
+        } else if (state_.channel == 5) {
+          togglePomo(nowMs, act);
         } else if (state_.channel == 0) {
           state_.photoIdx++;
           dirty_ = true;
@@ -82,7 +84,7 @@ public:
         }
         break;
       case TvEventType::WebSetChannel:
-        state_.channel = clampInt(ev.value, 0, 4);
+        state_.channel = clampInt(ev.value, 0, 5);
         staticTransReq_ = true;
         dirty_ = true;
         break;
@@ -156,6 +158,26 @@ public:
         if (!ev.text.empty()) state_.weatherCity = ev.text;
         dirty_ = true;
         break;
+      case TvEventType::PomoToggle:
+        togglePomo(nowMs, act);
+        break;
+      case TvEventType::PomoReset:
+        state_.pomoRunning = false;
+        state_.pomoRemainSec = state_.pomoTotalSec;
+        if (state_.channel == 5) dirty_ = true;
+        triggerOsd("POMO RESET", -1, nowMs, 1400, act);
+        break;
+      case TvEventType::PomoPreset: {
+        int mins = clampInt(ev.value, 1, 90);
+        state_.pomoRunning = false;
+        state_.pomoBreak = ev.flag;
+        if (!ev.flag) pomoFocusMin_ = mins;
+        state_.pomoTotalSec = mins * 60;
+        state_.pomoRemainSec = mins * 60;
+        state_.channel = 5;
+        dirty_ = true;
+        break;
+      }
       case TvEventType::ForceRedraw:
         dirty_ = true;
         break;
@@ -169,6 +191,8 @@ public:
     bool osdBarDraw = false;
     bool osdExpired = false;
     bool slideAdvance = false;
+    bool pomoTick = false;
+    bool pomoFinishedChime = false;
   };
 
   TickResult tick(uint32_t nowMs, KvStore& kv) {
@@ -228,6 +252,24 @@ public:
       state_.photoIdx++;
       lastSlideMs_ = nowMs;
       res.slideAdvance = true;
+    }
+
+    // 5) Pomodoro 1Hz countdown
+    if (state_.pomoRunning && (nowMs - lastPomoMs_ >= 1000)) {
+      lastPomoMs_ = nowMs;
+      if (state_.pomoRemainSec > 0) state_.pomoRemainSec--;
+      res.pomoTick = true;
+      if (state_.pomoRemainSec <= 0) {
+        state_.pomoRunning = false;
+        if (!state_.pomoBreak) state_.pomoCompleted++;
+        state_.pomoBreak = !state_.pomoBreak;
+        int nextMin = state_.pomoBreak ? 5 : pomoFocusMin_;
+        state_.pomoTotalSec = nextMin * 60;
+        state_.pomoRemainSec = nextMin * 60;
+        res.pomoFinishedChime = true;
+        setOsdState(state_.pomoBreak ? "BREAK TIME!" : "FOCUS TIME!", -1, nowMs, 2600);
+        if (state_.channel == 5) dirty_ = true;
+      }
     }
 
     return res;
@@ -347,14 +389,23 @@ private:
     } else {
       if (nowMs - lastDiscreteMs_ > 450) {
         lastDiscreteMs_ = nowMs;
-        state_.channel = (state_.channel + (steps > 0 ? 1 : 4)) % 5;
+        state_.channel = (state_.channel + (steps > 0 ? 1 : 5)) % 6;
         staticTransReq_ = true;
         dirty_ = true;
       }
     }
   }
 
+  void togglePomo(uint32_t nowMs, TvAction& act) {
+    state_.pomoRunning = !state_.pomoRunning;
+    lastPomoMs_ = nowMs;
+    if (state_.channel == 5) dirty_ = true;
+    triggerOsd(state_.pomoRunning ? "POMO START" : "POMO PAUSE", -1, nowMs, 1400, act);
+  }
+
   TvSnapshot state_;
+  int pomoFocusMin_ = 25;
+  uint32_t lastPomoMs_ = 0;
   bool dirty_ = true;
   bool staticTransReq_ = false;
   uint32_t lastDiscreteMs_ = 0;

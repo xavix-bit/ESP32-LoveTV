@@ -305,6 +305,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
         <button class="ch-chip" onclick="setCh(2)">时钟天气</button>
         <button class="ch-chip" onclick="setCh(3)">咖啡馆</button>
         <button class="ch-chip" onclick="setCh(4)">待办</button>
+        <button class="ch-chip" onclick="setCh(5)">番茄钟</button>
       </div>
       <div class="row m-only" style="gap:6px">
         <button class="btn sec" style="padding:6px 9px" onclick="toggleTheme()" aria-label="切换主题"><svg class="ic"><use href="#i-moon"/></svg></button>
@@ -384,6 +385,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
             <button class="btn sec" onclick="setCh(2)"><svg class="ic"><use href="#i-clock"/></svg>时钟</button>
             <button class="btn sec" onclick="setCh(3)"><svg class="ic"><use href="#i-sparkle"/></svg>咖啡馆</button>
             <button class="btn sec" onclick="setCh(4)"><svg class="ic"><use href="#i-card"/></svg>待办</button>
+            <button class="btn sec" onclick="setCh(5)"><svg class="ic"><use href="#i-clock"/></svg>番茄钟</button>
           </div>
           <div class="row">
             <button class="btn" onclick="ctrl('toggle')"><svg class="ic"><use href="#i-play"/></svg>播放/暂停</button>
@@ -413,6 +415,26 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
         </div>
         <div id="todoList" class="col-stack" style="gap:7px"></div>
         <canvas id="todoCanvas" width="320" height="240" style="display:none"></canvas>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-clock"/></svg>咖啡馆番茄钟 (CH 06)</h3>
+          <span class="muted mono" id="pomoStat">今日完成 0 次</span>
+        </div>
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div class="row" style="gap:10px">
+            <b class="mono" id="pomoTime" style="font-size:28px;color:var(--pri-vivid)">25:00</b>
+            <span class="muted" id="pomoPhase" style="font-size:12px">专注中 · 暂停</span>
+          </div>
+          <div class="row" style="gap:6px">
+            <button class="btn" id="pomoBtn" onclick="pomoAct('toggle')">开始专注</button>
+            <button class="btn sec" onclick="pomoAct('reset')">重置</button>
+            <button class="btn sec" onclick="pomoAct('25')">25分</button>
+            <button class="btn sec" onclick="pomoAct('50')">50分</button>
+            <button class="btn sec" onclick="pomoAct('5')">休5分</button>
+          </div>
+        </div>
       </div>
 
       <div class="card quote-card">
@@ -725,7 +747,7 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
 <script>
 const $=id=>document.getElementById(id);
 const TITLES={home:'概览仪表盘',photos:'相册与情话卡',music:'音乐电台',display:'屏幕与天气',system:'网络与云OTA'};
-const CH_NAMES=['相册','纪念日','时钟天气','咖啡馆','待办手账'];
+const CH_NAMES=['相册','纪念日','时钟天气','咖啡馆','待办手账','番茄钟'];
 let curTab='home', curTpl=0, cardImg=null, wifiNets=[], wifiScanned=false, cloudBinUrl='', lastState={};
 
 function toast(msg){
@@ -808,6 +830,14 @@ async function refresh(){
     document.querySelectorAll('#modeTabs .seg-tab').forEach(b=>b.classList.toggle('active',b.dataset.m===(d.playMode||'seq')));
     document.querySelectorAll('#eqTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.e)===(d.eqMode??1)));
     document.querySelectorAll('#lampTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.l)===(d.lampMode||0)));
+    if(d.pomoRemain!==undefined){
+      const mm=String(Math.floor(d.pomoRemain/60)).padStart(2,'0');
+      const ss=String(d.pomoRemain%60).padStart(2,'0');
+      if($('pomoTime')) $('pomoTime').textContent=`${mm}:${ss}`;
+      if($('pomoStat')) $('pomoStat').textContent=`今日完成 ${d.pomoDone||0} 次`;
+      if($('pomoPhase')) $('pomoPhase').textContent=(d.pomoBreak?'休息模式':'专注模式')+' · '+(d.pomoRun?'计时中':'已暂停');
+      if($('pomoBtn')) $('pomoBtn').textContent=d.pomoRun?'暂停':'开始';
+    }
 
     if(document.activeElement!==$('briRange')){ $('briRange').value=d.brightness||85; $('briTxt').textContent=(d.brightness||85)+'%'; }
     $('swNight').checked=!!d.nightMode;
@@ -1025,6 +1055,7 @@ async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+
 async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }
 async function setEq(m){ await fetch('/api/eq?m='+m); toast('音效已切换：'+['原声','暖音人声','复古电台','饱满低音'][m]); refresh(); setTimeout(snapScreen,350); }
 async function setLamp(m){ await fetch('/api/lamp?m='+m); toast('夜灯：'+['已关闭','暖黄夜灯','樱花粉氛围','亮白手电'][m]); refresh(); }
+async function pomoAct(a){ await fetch('/api/pomo?a='+a); refresh(); setTimeout(snapScreen,350); }
 async function toggleSleep(){
   const next=lastState.screenOff?0:1;
   await fetch(`/api/display?off=${next}`);

@@ -67,8 +67,10 @@ public:
       renderClockChannel(s, true, false);
     } else if (s.channel == 3) {
       renderCafeChannel(s, true);
-    } else {
+    } else if (s.channel == 4) {
       renderTodoChannel(drawJpeg);
+    } else {
+      renderPomodoroChannel(s, true);
     }
   }
 
@@ -324,6 +326,78 @@ private:
     gfx_.drawTextCenter(160, 202, "ADD TASKS AT LOVETV.LOCAL", C_CYAN, C_CARD, 1);
   }
 
+public:
+  void renderPomodoroChannel(const TvSnapshot& s, bool fullRedraw) {
+    if (fullRedraw) {
+      lastPomoMin_ = -1; lastPomoSec_ = -1; lastPomoRun_ = -1; lastPomoPct_ = -1;
+      gfx_.fillScreen(C_DARK);
+      // 顶部状态栏
+      gfx_.drawSakura(18, 12, 4, C_PINK, C_GOLD);
+      gfx_.drawText(28, 9, "POMODORO / CAFE", C_CYAN, C_DARK, 1);
+      char dBuf[16];
+      snprintf(dBuf, sizeof(dBuf), "DONE: %d", s.pomoCompleted);
+      gfx_.fillRoundRect(184, 5, 66, 15, 6, C_CARD2);
+      gfx_.drawTextCenter(217, 9, dBuf, C_CREAM, C_CARD2, 1);
+      gfx_.fillRoundRect(256, 5, 52, 15, 6, C_PINK_DK);
+      gfx_.drawTextCenter(282, 9, "CH 06", C_ROSE, C_PINK_DK, 1);
+
+      // 主卡片
+      gfx_.drawRoundCard(12, 26, 296, 202, 16, C_CARD, C_BORDER);
+      // 模式胶囊 (专注 / 休息)
+      uint16_t pillBg = s.pomoBreak ? C_CARD2 : C_PINK_DK;
+      uint16_t pillFg = s.pomoBreak ? C_GOLD  : C_ROSE;
+      gfx_.fillRoundRect(92, 38, 136, 22, 10, pillBg);
+      gfx_.drawTextCenter(160, 45, s.pomoBreak ? "BREAK TIME" : "FOCUS TIME", pillFg, pillBg, 1);
+
+      // 中央大号翻页倒计时双格
+      gfx_.drawRoundCard(36, 70, 108, 76, 12, C_CARD2, C_BORDER);
+      gfx_.drawRoundCard(176, 70, 108, 76, 12, C_CARD2, C_BORDER);
+      gfx_.fillCircle(160, 98, 4, C_ROSE);
+      gfx_.fillCircle(160, 118, 4, C_ROSE);
+
+      // 底部进度条底槽 + 提示
+      gfx_.fillRoundRect(28, 164, 264, 12, 6, C_DIM);
+      gfx_.drawTextCenter(160, 206, "DBL-CLICK KNOB: START / PAUSE", C_GRAY, C_CARD, 1);
+    }
+
+    int rem = s.pomoRemainSec < 0 ? 0 : s.pomoRemainSec;
+    int mm = rem / 60, ss = rem % 60;
+    if (mm != lastPomoMin_) {
+      lastPomoMin_ = mm;
+      char b[8]; snprintf(b, sizeof(b), "%02d", mm);
+      gfx_.drawTextCenter(90, 90, b, C_CREAM, C_CARD2, 5);
+      gfx_.fillRect(38, 107, 104, 2, C_CARD);
+    }
+    if (ss != lastPomoSec_) {
+      lastPomoSec_ = ss;
+      char b[8]; snprintf(b, sizeof(b), "%02d", ss);
+      gfx_.drawTextCenter(230, 90, b, C_CREAM, C_CARD2, 5);
+      gfx_.fillRect(178, 107, 104, 2, C_CARD);
+    }
+
+    int runFlag = s.pomoRunning ? 1 : 0;
+    if (runFlag != lastPomoRun_) {
+      lastPomoRun_ = runFlag;
+      gfx_.fillRoundRect(104, 184, 112, 16, 6, C_CARD);
+      gfx_.fillCircle(122, 192, 4, s.pomoRunning ? C_MINT : C_GOLD);
+      gfx_.drawText(132, 188, s.pomoRunning ? "RUNNING" : "PAUSED ", s.pomoRunning ? C_CREAM : C_CYAN, C_CARD, 1);
+    }
+
+    int tot = s.pomoTotalSec > 0 ? s.pomoTotalSec : 1;
+    int elapsed = tot - rem;
+    int pct = (elapsed * 100) / tot;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    if (pct != lastPomoPct_) {
+      lastPomoPct_ = pct;
+      gfx_.fillRoundRect(28, 164, 264, 12, 6, C_DIM);
+      int fw = (264 * pct) / 100;
+      if (fw >= 8) gfx_.fillRoundRect(28, 164, fw, 12, 6, s.pomoBreak ? C_MINT : C_PINK);
+    }
+  }
+
+private:
+
   void renderCalendarChannel(const TvSnapshot& s) {
     int days = calcLoveDays(s.loveDate, s.epochSec);
     int weeks = days / 7;
@@ -413,4 +487,8 @@ private:
   int py_[5] = {44,  68,  48,  86,  54};
   int lastOtaPct_ = -1;
   bool lastOsdWasBar_ = false;
+  int lastPomoMin_ = -1;
+  int lastPomoSec_ = -1;
+  int lastPomoRun_ = -1;
+  int lastPomoPct_ = -1;
 };

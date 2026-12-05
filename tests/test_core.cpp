@@ -146,6 +146,14 @@ static void testTvController() {
   assert(tr.osdExpired);
   assert(!ctrl.snapshot().osd.active);
 
+  // Pomodoro countdown & completion chime
+  ctrl.dispatch(TvEvent{TvEventType::PomoPreset, 1, false}, 7000);
+  assert(ctrl.snapshot().channel == 5 && ctrl.snapshot().pomoRemainSec == 60);
+  ctrl.dispatch(TvEvent{TvEventType::PomoToggle}, 7100);
+  assert(ctrl.snapshot().pomoRunning);
+  auto pt = ctrl.tick(8200, kv);
+  assert(pt.pomoTick && ctrl.snapshot().pomoRemainSec == 59);
+
   std::cout << "[PASS] testTvController\n";
 }
 
@@ -194,7 +202,7 @@ static void testDisplayAndCompositor() {
   for (int t = 0; t < 5; t++) {
     comp.renderTransition(t, (uint32_t)t);
   }
-  for (int ch = 0; ch < 5; ch++) {
+  for (int ch = 0; ch < 6; ch++) {
     snap.channel = ch;
     comp.renderChannel(snap, "", nullptr);
   }

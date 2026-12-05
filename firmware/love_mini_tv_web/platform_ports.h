@@ -91,6 +91,9 @@ enum class TvEventType : uint8_t {
   WebSetPlayMode,   // text = seq|one|rand|once
   WebSetLoveDate,   // text = YYYY-MM-DD
   WeatherUpdated,   // temp, code, city
+  PomoToggle,       // start/pause pomodoro
+  PomoReset,        // reset current session
+  PomoPreset,       // value = minutes (25, 50, 5), flag = isBreak
   ForceRedraw
 };
 
@@ -147,4 +150,9 @@ struct TvSnapshot {
   LocalTime time;
   int64_t epochSec = 0;
   OsdState osd;
+  bool pomoRunning = false;
+  bool pomoBreak = false;
+  int pomoTotalSec = 25 * 60;
+  int pomoRemainSec = 25 * 60;
+  int pomoCompleted = 0;
 };

@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.4.0";
+const char* FW_VER = "v2.5.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -202,6 +202,11 @@ void setupWebRoutes() {
     json += "\"vol\":" + String(s.volPercent) + ",";
     json += "\"eqMode\":" + String(audioEngine.eqMode()) + ",";
     json += "\"lampMode\":" + String(lampMode) + ",";
+    json += "\"pomoRun\":" + String(s.pomoRunning ? "true" : "false") + ",";
+    json += "\"pomoBreak\":" + String(s.pomoBreak ? "true" : "false") + ",";
+    json += "\"pomoRemain\":" + String(s.pomoRemainSec) + ",";
+    json += "\"pomoTotal\":" + String(s.pomoTotalSec) + ",";
+    json += "\"pomoDone\":" + String(s.pomoCompleted) + ",";
     json += "\"playMode\":\"" + String(s.playMode.c_str()) + "\",";
     json += "\"channel\":" + String(s.channel) + ",";
     json += "\"knobMode\":" + String(s.knobMode) + ",";
@@ -335,6 +340,16 @@ void setupWebRoutes() {
     String body = server.arg("plain");
     if (body.length() == 0) body = "[]";
     storagePort.writeFile("/todos.json", body.c_str());
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/pomo", HTTP_GET, []() {
+    String a = server.arg("a");
+    if (a == "toggle")     dispatchEvent(TvEvent{TvEventType::PomoToggle});
+    else if (a == "reset") dispatchEvent(TvEvent{TvEventType::PomoReset});
+    else if (a == "25")    dispatchEvent(TvEvent{TvEventType::PomoPreset, 25, false});
+    else if (a == "50")    dispatchEvent(TvEvent{TvEventType::PomoPreset, 50, false});
+    else if (a == "5")     dispatchEvent(TvEvent{TvEventType::PomoPreset, 5, true});
     server.send(200, "text/plain", "OK");
   });
 
@@ -551,9 +566,14 @@ void tvLoopTick() {
   if (tick.osdBarDraw) {
     compositor.renderOsd(snap.osd);
   }
+  if (tick.pomoFinishedChime) {
+    audioEngine.beep();
+    compositor.renderOsd(snap.osd);
+  }
   if (tick.osdExpired) {
     compositor.resetOsdCache();
     if (snap.channel == 2) compositor.renderClockChannel(snap, false, true);
+    else if (snap.channel == 5) compositor.renderPomodoroChannel(snap, true);
   }
 
   auto drawJpeg = [](const std::string& p) -> bool {
@@ -586,6 +606,8 @@ void tvLoopTick() {
   } else if (snap.channel == 3 && !snap.osd.active && now - lastAnimMs > 140) {
     compositor.renderCafeChannel(snap, false);
     lastAnimMs = now;
+  } else if (snap.channel == 5 && tick.pomoTick && !snap.osd.active) {
+    compositor.renderPomodoroChannel(snap, false);
   }
 }
 
