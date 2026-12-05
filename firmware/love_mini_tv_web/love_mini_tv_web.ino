@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.0.0";
+const char* FW_VER = "v2.1.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -142,6 +142,30 @@ void fetchWeather() {
 // -------------------- HTTP API 路由 (WebAdapter -> TvController / MediaLibrary / AudioEngine) --------------------
 void setupWebRoutes() {
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", INDEX_HTML); });
+
+  // 实时同屏预览：零额外内存直出 320x240 16-bit RGB565 BMP (BI_BITFIELDS, top-down)
+  server.on("/api/screen.bmp", HTTP_GET, []() {
+    const uint16_t* fb = tftSurface.mirrorBuffer();
+    if (!fb) { server.send(503, "text/plain", "NO_PSRAM"); return; }
+    static const uint8_t HDR[66] = {
+      'B','M', 0x42,0x58,0x02,0x00, 0,0,0,0, 0x42,0,0,0,
+      40,0,0,0, 0x40,0x01,0,0, 0x10,0xFF,0xFF,0xFF, 1,0, 16,0,
+      3,0,0,0, 0x00,0x58,0x02,0x00, 0x13,0x0B,0,0, 0x13,0x0B,0,0, 0,0,0,0, 0,0,0,0,
+      0x00,0xF8,0x00,0x00, 0xE0,0x07,0x00,0x00, 0x1F,0x00,0x00,0x00
+    };
+    WiFiClient c = server.client();
+    c.print("HTTP/1.1 200 OK\r\nContent-Type: image/bmp\r\nContent-Length: 153666\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+    c.write(HDR, sizeof(HDR));
+    const uint8_t* ptr = (const uint8_t*)fb;
+    size_t rem = TFT_W * TFT_H * 2;
+    while (rem > 0 && c.connected()) {
+      size_t n = rem > 4096 ? 4096 : rem;
+      c.write(ptr, n);
+      ptr += n;
+      rem -= n;
+      yield();
+    }
+  });
 
   server.on("/api/status", HTTP_GET, []() {
     const TvSnapshot& s = controller.snapshot();

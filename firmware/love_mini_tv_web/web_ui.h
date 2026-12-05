@@ -360,6 +360,21 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
       </div>
 
       <div class="card" style="margin-bottom:14px">
+        <div class="card-hd">
+          <h3><svg class="ic ic-pri"><use href="#i-tv"/></svg>小电视实时同屏</h3>
+          <div class="row" style="gap:6px">
+            <button class="btn sec" style="padding:5px 10px;font-size:12px" onclick="snapScreen()">刷新一帧</button>
+            <button class="btn" id="liveBtn" style="padding:5px 10px;font-size:12px" onclick="toggleLiveScreen()">开启实时同屏</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:center;padding:4px 0">
+          <div style="background:#2b1b15;padding:10px;border-radius:16px;border:3px solid var(--border);box-shadow:0 8px 24px rgba(90,58,46,.14);max-width:348px;width:100%">
+            <img id="tvMirror" src="/api/screen.bmp" alt="LoveTV Live Screen" style="width:100%;aspect-ratio:4/3;border-radius:8px;display:block;background:#fbf4ee;image-rendering:pixelated">
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
         <div class="card-hd"><h3><svg class="ic ic-pri"><use href="#i-remote"/></svg>快捷遥控</h3><span class="muted">一键切台与播放控制</span></div>
         <div class="row" style="justify-content:space-between">
           <div class="row">
@@ -780,7 +795,24 @@ async function refresh(){
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
-async function setCh(c){ await fetch('/api/tv?ch='+c); toast('已切换到：'+CH_NAMES[c]); refresh(); }
+let liveTimer=null;
+function snapScreen(){
+  const img=$('tvMirror');
+  if(img) img.src='/api/screen.bmp?t='+Date.now();
+}
+function toggleLiveScreen(){
+  const b=$('liveBtn');
+  if(liveTimer){
+    clearInterval(liveTimer); liveTimer=null;
+    if(b) b.textContent='开启实时同屏';
+  }else{
+    snapScreen();
+    liveTimer=setInterval(snapScreen, 1200);
+    if(b) b.textContent='暂停实时同屏';
+  }
+}
+
+async function setCh(c){ await fetch('/api/tv?ch='+c); toast('已切换到：'+CH_NAMES[c]); refresh(); setTimeout(snapScreen,500); }
 async function play(f){ await fetch('/api/play?f='+encodeURIComponent(f)); toast('开始播放'); setTimeout(refresh,300); }
 async function playRadio(url,name){
   toast('正在连接电台: '+name);

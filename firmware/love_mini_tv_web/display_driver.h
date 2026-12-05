@@ -406,8 +406,13 @@ public:
     cmd(0x29);
     spi_.endTransaction();
     delay(20);
+    if (!mirrorFb_ && psramFound()) {
+      mirrorFb_ = (uint16_t*)ps_malloc(TFT_W * TFT_H * sizeof(uint16_t));
+    }
     fillRect(0, 0, TFT_W, TFT_H, C_DARK);
   }
+
+  const uint16_t* mirrorBuffer() const { return mirrorFb_; }
 
   void setBacklightPwm(int pwm) {
     if (pwm != lastPwm_) {
@@ -436,6 +441,13 @@ public:
     }
     digitalWrite(PIN_CS, HIGH);
     spi_.endTransaction();
+
+    if (mirrorFb_) {
+      for (int r = 0; r < h; r++) {
+        uint16_t* dst = mirrorFb_ + (y + r) * TFT_W + x;
+        for (int c = 0; c < w; c++) dst[c] = color;
+      }
+    }
   }
 
   void blitRgb565(int x, int y, int w, int h, const uint16_t* pixelsSwapped) override {
@@ -448,6 +460,14 @@ public:
     spi_.transferBytes((uint8_t*)pixelsSwapped, nullptr, w * h * 2);
     digitalWrite(PIN_CS, HIGH);
     spi_.endTransaction();
+
+    if (mirrorFb_) {
+      for (int r = 0; r < h; r++) {
+        uint16_t* dst = mirrorFb_ + (y + r) * TFT_W + x;
+        const uint16_t* src = pixelsSwapped + r * w;
+        for (int c = 0; c < w; c++) dst[c] = rgb565Swap(src[c]);
+      }
+    }
   }
 
   void yieldNow() override { yield(); }
@@ -521,6 +541,7 @@ private:
   bool begun_ = false;
   int lastPwm_ = -1;
   uint16_t lineBuf_[TFT_W];
+  uint16_t* mirrorFb_ = nullptr;
   static inline St7789Surface* activeSurface_ = nullptr;
   static inline File jpgFile_;
   static inline uint8_t jpgWork_[TJPGD_WORKSPACE_SIZE];
