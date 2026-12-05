@@ -20,6 +20,62 @@
 // Zero spinlock allocations; vTaskDelay(1) preload yield prevents loop starvation.
 // ============================================================================
 
+struct BiquadFilter {
+  float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+  float z1 = 0.0f, z2 = 0.0f;
+
+  void reset() { z1 = 0.0f; z2 = 0.0f; }
+
+  void setBypass() {
+    b0 = 1.0f; b1 = 0.0f; b2 = 0.0f; a1 = 0.0f; a2 = 0.0f;
+    reset();
+  }
+
+  void setHighPass(float fs, float fc, float q = 0.707f) {
+    float w0 = 2.0f * (float)M_PI * fc / fs;
+    float cs = cosf(w0), sn = sinf(w0), alpha = sn / (2.0f * q);
+    float a0 = 1.0f + alpha;
+    b0 =  (1.0f + cs) * 0.5f / a0;
+    b1 = -(1.0f + cs) / a0;
+    b2 =  (1.0f + cs) * 0.5f / a0;
+    a1 = (-2.0f * cs) / a0;
+    a2 = (1.0f - alpha) / a0;
+    reset();
+  }
+
+  void setLowPass(float fs, float fc, float q = 0.707f) {
+    float w0 = 2.0f * (float)M_PI * fc / fs;
+    float cs = cosf(w0), sn = sinf(w0), alpha = sn / (2.0f * q);
+    float a0 = 1.0f + alpha;
+    b0 = (1.0f - cs) * 0.5f / a0;
+    b1 = (1.0f - cs) / a0;
+    b2 = (1.0f - cs) * 0.5f / a0;
+    a1 = (-2.0f * cs) / a0;
+    a2 = (1.0f - alpha) / a0;
+    reset();
+  }
+
+  void setPeaking(float fs, float fc, float q, float gainDb) {
+    float A = powf(10.0f, gainDb / 40.0f);
+    float w0 = 2.0f * (float)M_PI * fc / fs;
+    float cs = cosf(w0), sn = sinf(w0), alpha = sn / (2.0f * q);
+    float a0 = 1.0f + alpha / A;
+    b0 = (1.0f + alpha * A) / a0;
+    b1 = (-2.0f * cs) / a0;
+    b2 = (1.0f - alpha * A) / a0;
+    a1 = (-2.0f * cs) / a0;
+    a2 = (1.0f - alpha / A) / a0;
+    reset();
+  }
+
+  inline float process(float x) {
+    float y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+  }
+};
+
 struct AudioStatus {
   bool playing = false;
   bool paused  = false;
@@ -48,6 +104,8 @@ public:
 
   void setVolume(int pct) { volPercent_ = constrain(pct, 0, 100); }
   int  volume() const { return volPercent_; }
+  void setEqMode(int mode) { eqMode_ = constrain(mode, 0, 3); eqDirty_ = true; }
+  int  eqMode() const { return eqMode_; }
 
   void playFile(const std::string& fname) {
     if (fname.empty() || !cmdMutex_) return;
@@ -153,23 +211,56 @@ private:
     return true;
   }
 
-  // Single unified PCM pipeline: stereo->mono downmix, volume gain, peak meter, I2S write
+  void updateEqCoeffs(int sr) {
+    int m = eqMode_;
+    if (!eqDirty_ && sr == eqSampleRate_) return;
+    eqDirty_ = false;
+    eqSampleRate_ = sr;
+    float fs = (sr >= 8000) ? (float)sr : 44100.0f;
+    f1_.setBypass(); f2_.setBypass(); f3_.setBypass();
+    if (m == 1) {
+      // 暖音人声 (28mm 微型腔体喇叭专属调音：去 160Hz 破音低频 + 2.2kHz 人声清亮临场)
+      f1_.setHighPass(fs, 160.0f, 0.72f);
+      f2_.setPeaking(fs, 2200.0f, 1.0f, 4.5f);
+    } else if (m == 2) {
+      // 复古收音机 (温暖咖啡馆氛围：250Hz~4.5kHz 经典中频聚焦)
+      f1_.setHighPass(fs, 250.0f, 0.707f);
+      f2_.setPeaking(fs, 1200.0f, 0.9f, 3.5f);
+      f3_.setLowPass(fs, min(4500.0f, fs * 0.42f), 0.707f);
+    } else if (m == 3) {
+      // 饱满低音 (心理声学 260Hz 暖低频补偿 + 3.5kHz 细节提亮，小喇叭也能听出厚度)
+      f1_.setHighPass(fs, 130.0f, 0.75f);
+      f2_.setPeaking(fs, 260.0f, 1.1f, 5.0f);
+      f3_.setPeaking(fs, 3500.0f, 1.0f, 2.5f);
+    }
+  }
+
+  // Single unified PCM pipeline: stereo->mono downmix, real-time Biquad EQ, soft limiter, peak meter, I2S write
   void writeDecodedPcm(int samples, int hz, int channels) {
     if (samples <= 0) return;
     setI2SRate(hz);
-    float gain = (volPercent_ / 100.0f) * 0.72f;
+    updateEqCoeffs(hz);
+    int eq = eqMode_;
+    float gain = (volPercent_ / 100.0f) * 0.78f;
     int32_t peak = 0;
-    if (channels == 2) {
-      for (int i = 0; i < samples; i++) {
-        int32_t m = ((int32_t)pcmBuf_[i * 2] + (int32_t)pcmBuf_[i * 2 + 1]) >> 1;
-        int32_t a = abs(m); if (a > peak) peak = a;
-        monoOut_[i] = (int16_t)(m * gain);
+    for (int i = 0; i < samples; i++) {
+      float m = (channels == 2)
+        ? (float)(((int32_t)pcmBuf_[i * 2] + (int32_t)pcmBuf_[i * 2 + 1]) >> 1)
+        : (float)pcmBuf_[i];
+      if (eq > 0) {
+        m = f1_.process(m);
+        m = f2_.process(m);
+        if (eq >= 2) m = f3_.process(m);
       }
-    } else {
-      for (int i = 0; i < samples; i++) {
-        int32_t a = abs((int32_t)pcmBuf_[i]); if (a > peak) peak = a;
-        monoOut_[i] = (int16_t)(pcmBuf_[i] * gain);
-      }
+      int32_t a = (int32_t)fabsf(m);
+      if (a > peak) peak = a;
+      float v = m * gain;
+      // 柔和防破音限幅 (28mm 迷你喇叭大音量也不嘶哑爆音)
+      if (v > 27000.0f)       v = 27000.0f + (v - 27000.0f) * 0.25f;
+      else if (v < -27000.0f) v = -27000.0f + (v + 27000.0f) * 0.25f;
+      if (v > 32767.0f) v = 32767.0f;
+      else if (v < -32768.0f) v = -32768.0f;
+      monoOut_[i] = (int16_t)v;
     }
     int lvl = constrain((int)(peak * 115 / 32767), 0, 100);
     audioLevel_ = (audioLevel_ * 2 + lvl * 3) / 5;
@@ -447,6 +538,10 @@ private:
   volatile bool stopFlag_  = false;
   volatile bool beepFlag_  = false;
   volatile int audioLevel_ = 0;
+  volatile int eqMode_     = 1; // 0=原声 1=暖音人声 2=复古电台 3=饱满低音
+  volatile bool eqDirty_   = true;
+  int eqSampleRate_        = 0;
+  BiquadFilter f1_, f2_, f3_;
 
   SemaphoreHandle_t cmdMutex_    = nullptr;
   SemaphoreHandle_t statusMutex_ = nullptr;

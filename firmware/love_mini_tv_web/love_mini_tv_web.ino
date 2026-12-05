@@ -26,7 +26,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.1.0";
+const char* FW_VER = "v2.2.0";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -191,6 +191,7 @@ void setupWebRoutes() {
     json += "\"track\":\"" + String(MediaLibrary::jsonEscape(au.track).c_str()) + "\",";
     json += "\"trackTitle\":\"" + String(MediaLibrary::jsonEscape(tTitle).c_str()) + "\",";
     json += "\"vol\":" + String(s.volPercent) + ",";
+    json += "\"eqMode\":" + String(audioEngine.eqMode()) + ",";
     json += "\"playMode\":\"" + String(s.playMode.c_str()) + "\",";
     json += "\"channel\":" + String(s.channel) + ",";
     json += "\"knobMode\":" + String(s.knobMode) + ",";
@@ -292,6 +293,16 @@ void setupWebRoutes() {
   server.on("/api/mode", HTTP_GET, []() {
     TvEvent ev; ev.type = TvEventType::WebSetPlayMode; ev.text = server.arg("m").c_str();
     dispatchEvent(ev);
+    server.send(200, "text/plain", "OK");
+  });
+
+  server.on("/api/eq", HTTP_GET, []() {
+    int m = constrain(server.arg("m").toInt(), 0, 3);
+    audioEngine.setEqMode(m);
+    kvStore.putInt("eqMode", m);
+    static const char* EQL[4] = {"EQ: FLAT", "EQ: VOCAL", "EQ: RETRO", "EQ: BASS"};
+    controller.showTransientOsd(EQL[m], clockPort.nowMs(), 1800);
+    if (!controller.snapshot().screenOff) compositor.renderOsd(controller.snapshot().osd);
     server.send(200, "text/plain", "OK");
   });
 
@@ -556,6 +567,7 @@ void setup() {
   applyBacklightNow();
   compositor.renderBootSplash(FW_VER);
 
+  audioEngine.setEqMode(kvStore.getInt("eqMode", 1));
   audioEngine.begin(storagePort.rawFs(), controller.snapshot().volPercent,
     [](const std::string& curTrack) -> std::string {
       const std::string& pm = controller.snapshot().playMode;

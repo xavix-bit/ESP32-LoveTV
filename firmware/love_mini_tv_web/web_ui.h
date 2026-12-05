@@ -522,6 +522,15 @@ input[type=range]{flex:1;accent-color:var(--pri-vivid);cursor:pointer}
               <button class="seg-tab" data-m="once" onclick="setPlayMode('once')">单次播放</button>
             </div>
           </div>
+          <div class="row" style="margin-top:10px">
+            <span class="muted row" style="gap:5px"><svg class="ic"><use href="#i-music"/></svg>音效</span>
+            <div class="seg-tabs" id="eqTabs">
+              <button class="seg-tab" data-e="0" onclick="setEq(0)">原声</button>
+              <button class="seg-tab active" data-e="1" onclick="setEq(1)">暖音人声</button>
+              <button class="seg-tab" data-e="2" onclick="setEq(2)">复古电台</button>
+              <button class="seg-tab" data-e="3" onclick="setEq(3)">饱满低音</button>
+            </div>
+          </div>
         </div>
         <input type="file" id="mFile" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*" multiple style="display:none" onchange="upMusic()">
         <div class="dropzone" id="mUpBtn" onclick="$('mFile').click()">
@@ -773,6 +782,7 @@ async function refresh(){
     $('mTrackName').textContent=d.playing?tShow:'点击下方歌曲开始播放';
     if(document.activeElement!==$('volRange')){ $('volRange').value=d.vol; $('volTxt').textContent=d.vol+'%'; }
     document.querySelectorAll('#modeTabs .seg-tab').forEach(b=>b.classList.toggle('active',b.dataset.m===(d.playMode||'seq')));
+    document.querySelectorAll('#eqTabs .seg-tab').forEach(b=>b.classList.toggle('active',Number(b.dataset.e)===(d.eqMode??1)));
 
     if(document.activeElement!==$('briRange')){ $('briRange').value=d.brightness||85; $('briTxt').textContent=(d.brightness||85)+'%'; }
     $('swNight').checked=!!d.nightMode;
@@ -988,6 +998,7 @@ async function searchOnline(preset){
 async function ctrl(a){ await fetch('/api/ctrl?a='+a); setTimeout(refresh,250); }
 async function setVol(v){ await fetch('/api/vol?v='+v); $('mVol').textContent=v+'%'; }
 async function setPlayMode(m){ await fetch('/api/mode?m='+m); toast('已切换播放模式'); refresh(); }
+async function setEq(m){ await fetch('/api/eq?m='+m); toast('音效已切换：'+['原声','暖音人声','复古电台','饱满低音'][m]); refresh(); setTimeout(snapScreen,350); }
 async function toggleSleep(){
   const next=lastState.screenOff?0:1;
   await fetch(`/api/display?off=${next}`);
