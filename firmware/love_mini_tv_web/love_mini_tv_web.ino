@@ -27,7 +27,7 @@
 // 硬件：YD-ESP32-23 (ESP32-S3-N16R8, 16MB Flash + 8MB OPI PSRAM)
 // ============================================================================
 
-const char* FW_VER = "v2.6.0";
+const char* FW_VER = "v2.6.1";
 
 // -------------------- 硬件适配器与核心深模块实例化 --------------------
 WebServer         server(80);
@@ -79,10 +79,15 @@ bool playQueueStep(int dir, bool naturalEnd, const std::string& fallbackTrack) {
 }
 
 // -------------------- 运行时辅助状态 --------------------
-String   pendingCloudOtaUrl = "";
-uint32_t lastWeatherMs      = 0;
-bool     weatherFetchReq    = false;
-int      lampMode           = 0; // 0=关 1=暖黄夜灯 2=樱花粉 3=亮白手电
+String      pendingCloudOtaUrl = "";
+uint32_t    lastWeatherMs      = 0;
+bool        weatherFetchReq    = false;
+std::string savedSsid          = "";
+std::string savedPass          = "";
+bool        wifiServicesReady  = false;
+bool        apFallbackActive   = false;
+uint32_t    lastWifiRetryMs    = 0;
+int         lampMode           = 0; // 0=关 1=暖黄夜灯 2=樱花粉 3=亮白手电
 
 void applyLampMode(int m) {
   lampMode = constrain(m, 0, 3);
@@ -800,14 +805,16 @@ void setup() {
       playQueueStep(1, true, curTrack);
     });
 
-  std::string ssid = kvStore.getString("ssid", "");
-  std::string pass = kvStore.getString("pass", "");
+  savedSsid = kvStore.getString("ssid", "");
+  savedPass = kvStore.getString("pass", "");
+  WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);
   bool connected = false;
-  if (!ssid.empty()) {
+  if (!savedSsid.empty()) {
     WiFi.mode(WIFI_STA);
-    WiFi.setTxPower(WIFI_POWER_11dBm);
-    WiFi.begin(ssid.c_str(), pass.c_str());
-    for (int i = 0; i < 24 && WiFi.status() != WL_CONNECTED; i++) delay(500);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
+    WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+    for (int i = 0; i < 28 && WiFi.status() != WL_CONNECTED; i++) delay(500);
     connected = (WiFi.status() == WL_CONNECTED);
   }
 
@@ -815,10 +822,13 @@ void setup() {
     MDNS.begin("lovetv");
     configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
     fetchWeather();
+    wifiServicesReady = true;
   } else {
     WiFi.mode(WIFI_AP_STA);
-    WiFi.setTxPower(WIFI_POWER_11dBm);
+    WiFi.setTxPower(WIFI_POWER_15dBm);
     WiFi.softAP("LoveTV-Setup");
+    apFallbackActive = true;
+    lastWifiRetryMs = millis();
   }
 
   setupWebRoutes();
@@ -828,6 +838,28 @@ void setup() {
 void loop() {
   server.handleClient();
   tvLoopTick();
+
+  // Wi-Fi 后台自愈：路由器重启/慢启动后自动重连，连上自动关闭热点并恢复 mDNS / 时间 / 天气
+  if (WiFi.status() == WL_CONNECTED) {
+    if (!wifiServicesReady) {
+      if (apFallbackActive) {
+        WiFi.softAPdisconnect(true);
+        WiFi.mode(WIFI_STA);
+        apFallbackActive = false;
+      }
+      MDNS.end();
+      MDNS.begin("lovetv");
+      configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
+      fetchWeather();
+      wifiServicesReady = true;
+    }
+  } else {
+    wifiServicesReady = false;
+    if (!savedSsid.empty() && WiFi.softAPgetStationNum() == 0 && (millis() - lastWifiRetryMs > 30000UL)) {
+      lastWifiRetryMs = millis();
+      WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+    }
+  }
 
   if (weatherFetchReq || (WiFi.status() == WL_CONNECTED && millis() - lastWeatherMs > 1800000UL)) {
     weatherFetchReq = false;
