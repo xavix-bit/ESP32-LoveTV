@@ -161,14 +161,14 @@ module tv_body() {
                 cylinder(d = 6.4, h = 4.2);
         }
 
-        // 10) 右侧精致阶梯式「遮丑」Type-C 供电口 (v3.1 终极居中：Y=37.1, Z=-15.6，内口 11.0x5.4mm 上下各留 1mm 绝不挡金属口且 100% 遮电路!)
-        translate([tv_w / 2 - wall_t - 1.5, 37.1, -15.6])
+        // 10) 右侧精致阶梯式「遮丑」Type-C 供电口 (v3.2 实拍微调：Y=37.1, Z=-16.4 下移 0.8mm，内口 10.8x4.8mm 彻底消除上方黑缝，上下左右绝对居中!)
+        translate([tv_w / 2 - wall_t - 1.5, 37.1, -16.4])
             rotate([0, 90, 0])
                 hull() {
-                    translate([0, -2.8, 0]) cylinder(d = 5.4, h = wall_t + 3.0);
-                    translate([0,  2.8, 0]) cylinder(d = 5.4, h = wall_t + 3.0);
+                    translate([0, -3.0, 0]) cylinder(d = 4.8, h = wall_t + 3.0);
+                    translate([0,  3.0, 0]) cylinder(d = 4.8, h = wall_t + 3.0);
                 }
-        translate([tv_w / 2 - 1.2, 37.1, -15.6])
+        translate([tv_w / 2 - 1.2, 37.1, -16.4])
             rotate([0, 90, 0])
                 hull() {
                     translate([0, -2.5, 0]) cylinder(d = 8.6, h = 2.0);
@@ -184,14 +184,41 @@ module tv_body() {
                 tv_box(scr_win_w, scr_shroud_h + 1.5, scr_win_h, 3.0);
         }
 
-    // 内部 PCB 四角 M3 精准螺丝柱 (v3.1: 孔距 85.0 x 37.0 mm，孔深 6.6mm，实测黄金内径 2.85mm!)
+    // 内部 PCB 四角 M3 防摔加强版螺丝柱 (v3.2: 柱径加粗至 6.8mm + 根部 Ø10.2mm 45° 宽法兰 + 双方向实体加强肋直接焊连外侧厚壳壁!)
+    //   - 孔距 85.0 x 37.0 mm，实测黄金内径 2.85mm，柱体深入前面板 0.6mm 消除层间薄弱接缝
+    //   - 加强肋高度 4.2mm (比 PCB 贴合面 6.2mm 低 2.0mm，100% 避让 PCB 四角及元件，0 支撑!)
     for (sx = [-1, 1], sz = [-1, 1]) {
-        translate([sx * pcb_hole_dx / 2, front_t, sz * pcb_hole_dz / 2])
-            rotate([-90, 0, 0])
-                difference() {
-                    cylinder(d = 6.2, h = pcb_standoff_h);
-                    translate([0, 0, -0.4]) cylinder(d = 2.85, h = pcb_standoff_h + 0.6);
+        px = sx * pcb_hole_dx / 2;
+        pz = sz * pcb_hole_dz / 2;
+        difference() {
+            union() {
+                translate([px, front_t - 0.6, pz])
+                    rotate([-90, 0, 0]) {
+                        // 加粗主柱体 (Ø6.8mm)
+                        cylinder(d = 6.8, h = pcb_standoff_h + 0.6);
+                        // 根部 45° 宽圆锥抗剪底座 (Ø10.2mm -> Ø6.8mm，根部抗折截面积提升 2.7 倍!)
+                        cylinder(d1 = 10.2, d2 = 6.8, h = 2.8);
+                    }
+                // 外向 X 水平加强筋 (直连机身左右 2.6mm 厚壁，高 4.2mm 避让 PCB)
+                hull() {
+                    translate([px, front_t - 0.5, pz - 1.3])
+                        cube([0.1, 4.7, 2.6]);
+                    translate([sx * (tv_w / 2 - wall_t + 0.3), front_t - 0.5, pz - 1.3])
+                        cube([0.1, 4.7, 2.6]);
                 }
+                // 外向 Z 竖直加强筋 (直连机身上下 2.6mm 厚壁，高 4.2mm 避让 PCB)
+                hull() {
+                    translate([px - 1.3, front_t - 0.5, pz])
+                        cube([2.6, 4.7, 0.1]);
+                    translate([px - 1.3, front_t - 0.5, sz * (tv_h / 2 - wall_t + 0.3)])
+                        cube([2.6, 4.7, 0.1]);
+                }
+            }
+            // M3 黄金自攻螺孔 (内径 2.85mm，贯穿至前面板深 0.4mm 留足 6.6mm 有效螺深)
+            translate([px, front_t - 0.4, pz])
+                rotate([-90, 0, 0])
+                    cylinder(d = 2.85, h = pcb_standoff_h + 1.0);
+        }
     }
     rib_h = pcb_standoff_h;
     rib_t = 1.8;

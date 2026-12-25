@@ -3,7 +3,7 @@
 <p>
   <img src="https://img.shields.io/badge/MCU-ESP32--S3--N16R8-d9467a?style=flat-square" alt="ESP32-S3-N16R8" />
   <img src="https://img.shields.io/badge/Firmware-v2.6.2-2563eb?style=flat-square" alt="Firmware v2.6.2" />
-  <img src="https://img.shields.io/badge/3D%20Shell-v3.1%20Support--Free-8b5a2b?style=flat-square" alt="Shell v3.1" />
+  <img src="https://img.shields.io/badge/3D%20Shell-v3.2%20Support--Free-8b5a2b?style=flat-square" alt="Shell v3.2" />
   <img src="https://img.shields.io/badge/Dependencies-Zero%20External%20Libs-16a34a?style=flat-square" alt="Zero External Libs" />
 </p>
 
@@ -26,7 +26,7 @@
 
 ---
 
-## <img src="docs/icons/sparkles.svg" width="20" height="20" align="absmiddle" /> 核心功能一览（Firmware `v2.6.2` · 外壳 `v3.1`）
+## <img src="docs/icons/sparkles.svg" width="20" height="20" align="absmiddle" /> 核心功能一览（Firmware `v2.6.2` · 外壳 `v3.2`）
 
 ### 1. 六大频道（CH 01 ~ CH 06）
 | 频道 | 名称 | 功能说明 |
@@ -105,10 +105,11 @@
 
 ---
 
-## <img src="docs/icons/cube.svg" width="20" height="20" align="absmiddle" /> 3D 打印外壳指南（`v3.1` 100% 零支撑实测版）
+## <img src="docs/icons/cube.svg" width="20" height="20" align="absmiddle" /> 3D 打印外壳指南（`v3.2` 100% 零支撑防摔加固版）
 
-外壳源码位于 [`hardware/love_mini_tv.scad`](hardware/love_mini_tv.scad)，成品尺寸 `106 × 60 × 56 mm`，已通过多轮实物试装精校：
+外壳源码位于 [`hardware/love_mini_tv.scad`](hardware/love_mini_tv.scad)，成品尺寸 `106 × 60 × 56 mm`，已通过多轮实物试装与跌落加固精校：
 - **右侧阶梯式「遮丑」Type-C 窗**：外观只露出精致的金属 C 口，彻底隐藏内部电路与焊点
+- **防摔加强筋 M3 螺丝柱（v3.2）**：加粗柱体 + 根部 45° 宽底座 + 双向加强筋直连四周厚壁，大幅提升抗跌落与快递运输强度
 - **底部双轨零旷量卡槽 + 后盖 3 点压板止推柱**：合盖即 6 自由度锁死开发板，插拔数据线稳固不晃动
 - **后盖 6 点咔哒止口**：`4.5 mm` 深定位唇边 + 四周 6 颗卡扣凸条，免螺丝紧配且方便随时拆装维护
 
@@ -202,9 +203,9 @@ ESP32-LoveTV/
 │   ├── esp32_adapters.h         # IRAM 安全 EC11 编码器防抖中断与硬件适配层
 │   └── web_ui.h                 # 内置响应式单页 Web 控制台与完整使用说明书
 ├── hardware/
-│   ├── love_mini_tv.scad        # v3.1 参数化 OpenSCAD 外壳源码
+│   ├── love_mini_tv.scad        # v3.2 参数化 OpenSCAD 外壳源码
 │   ├── preview.jpg              # 成品实拍预览图
-│   └── stl/                     # 开箱即打的 v3.1 免支撑 STL 文件
+│   └── stl/                     # 开箱即打的 v3.2 免支撑 STL 文件
 └── tests/
     └── test_core.cpp            # C++17 宿主机核心单元测试
 ```
