@@ -7,6 +7,7 @@
 #include <FFat.h>
 #include <LittleFS.h>
 #include <time.h>
+#include <esp_timer.h>
 #include "soc/gpio_reg.h"
 
 // ============================================================================
@@ -123,6 +124,7 @@ namespace enc_isr_detail {
   static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
   static DRAM_ATTR volatile int delta = 0;
   static DRAM_ATTR volatile uint8_t lastState = 0;
+  static DRAM_ATTR volatile int64_t lastEdgeUs = 0;
   static DRAM_ATTR const int8_t QEM[16] = {
      0, -1,  1,  0,
      1,  0,  0, -1,
@@ -131,11 +133,18 @@ namespace enc_isr_detail {
   };
 
   static void IRAM_ATTR onEdge() {
+    int64_t nowUs = esp_timer_get_time();
     uint32_t in = REG_READ(GPIO_IN_REG);
     uint8_t s = (((in >> PIN_A) & 1U) << 1) | ((in >> PIN_B) & 1U);
     portENTER_CRITICAL_ISR(&mux);
-    delta += QEM[(lastState << 2) | s];
-    lastState = s;
+    if (s != lastState && (nowUs - lastEdgeUs) >= 350) {
+      int8_t step = QEM[(lastState << 2) | s];
+      if (step != 0) {
+        delta += step;
+        lastEdgeUs = nowUs;
+      }
+      lastState = s;
+    }
     portEXIT_CRITICAL_ISR(&mux);
   }
 }
@@ -165,13 +174,27 @@ public:
     portEXIT_CRITICAL(&enc_isr_detail::mux);
 
     if (d != 0) {
+      // Clear stale half-detent remainder after 280ms of inactivity so next click never misses
+      if (encAcc_ != 0 && (nowMs - encLastTurnMs_) > 280) encAcc_ = 0;
+      encLastTurnMs_ = nowMs;
       encAcc_ += d;
       bool isDiscrete = (!encDown && (knobMode == 0 || knobMode == 1 || knobMode == 4));
-      int thresh = isDiscrete ? 4 : 2;
+      // Full 4-edge detent across ALL modes eliminates half-step VOL/BRI reversal chatter
+      constexpr int thresh = 4;
       int steps = 0;
       while (encAcc_ >= thresh)  { encAcc_ -= thresh; steps++; }
       while (encAcc_ <= -thresh) { encAcc_ += thresh; steps--; }
       if (steps != 0) {
+        int dir = (steps > 0) ? 1 : -1;
+        // Anti-reversal guard: ignore a single opposite-direction bounce within 140ms of a valid step
+        if (encLastDir_ != 0 && dir != encLastDir_ && (nowMs - encLastStepMs_) < 140 && (steps == 1 || steps == -1)) {
+          steps = 0;
+          encAcc_ = 0;
+        }
+      }
+      if (steps != 0) {
+        encLastDir_ = (steps > 0) ? 1 : -1;
+        encLastStepMs_ = nowMs;
         if (encDown) encHeldUsed_ = true;
         if (isDiscrete) encAcc_ = 0;
         TvEvent ev;
@@ -180,6 +203,8 @@ public:
         ev.flag  = encDown;
         outEvents.push_back(ev);
       }
+    } else if (encAcc_ != 0 && (nowMs - encLastTurnMs_) > 280) {
+      encAcc_ = 0;
     }
 
     // EC11 push button with 35ms hardware debounce
@@ -243,6 +268,9 @@ public:
 
 private:
   int encAcc_ = 0;
+  int encLastDir_ = 0;
+  uint32_t encLastTurnMs_ = 0;
+  uint32_t encLastStepMs_ = 0;
   bool encHeldUsed_ = false;
   int lastEncBtn_ = HIGH;
   uint32_t encEdgeMs_ = 0;
