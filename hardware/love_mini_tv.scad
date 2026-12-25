@@ -1,7 +1,7 @@
 // ============================================================================
 // 送对象的「复古迷你小电视 · 照片 & 情话相框」(工业设计精修 + 1:1 实测版)
 // 实测硬件尺寸 (100% 严丝合缝，留足公差)：
-//   - 2.4 寸 ST7789 + EC11 + K0 一体屏 PCB：103.7 x 56.5 mm
+//   - 2.4 寸 ST7789 + EC11 + K0 一体屏 PCB：90.8 x 43.8 mm (v3.1 实测螺丝孔距 85.0 x 37.0 mm)
 //   - 2.4 寸可视发光区：49.5 x 37.2 mm (100% 隐藏金色排线与 12P 排针)
 //   - EC11 大旋钮帽：14.5 mm (开孔 16.5 mm) | K0 小黑键：6.5 mm (开孔 8.5 mm)
 //   - 方形腔体喇叭：28 x 28 x 10 mm (内置后盖声腔卡槽 + 声栅)
@@ -16,7 +16,7 @@
 // ============================================================================
 
 // ==================== 1. 渲染模式与配色预览 ====================
-show_which = "assembled"; // [assembled, tv_body, front_bezel, back_cover, tv_legs, antenna_ears]
+show_which = "assembled"; // [assembled, tv_body, front_bezel, back_cover, tv_legs, antenna_ears, fit_test]
 color_theme = "cream";    // [cream, pink, mint]
 show_antennas = true;
 show_screen_preview = true;
@@ -25,36 +25,40 @@ $fn = 64;
 
 
 // ==================== 2. 实测 1:1 精准参数 (单位 mm) ====================
-pcb_w = 103.7;
-pcb_h = 56.5;
-pcb_tol = 1.2;
+pcb_w = 91.0;           // 实测 PCB 总长
+pcb_h = 43.7;           // 实测 PCB 总宽
+pcb_tol = 1.0;
+pcb_hole_dx = 85.0;     // v3.1 实测蓝板两孔外沿 88.0mm - 孔径 3.0mm = 85.0mm (彻底解决对边偏半毫米打滑!)
+pcb_hole_dz = 37.0;     // 实测四角螺丝孔中心距 Z (外沿 40.5 - 3.5)
+pcb_standoff_h = 6.2;   // 螺丝柱高度 (与 EC11 底座 ~6.0mm 齐平，蓝板 100% 放平锁紧)
+scr_shroud_h = 3.0;     // 内伸 CRT 遮光围挡深度 (封死面板与玻璃间的 3mm 空隙，完全不镂空且不压玻璃)
 
 wall_t = 2.6;
-front_t = 2.4;
-tv_w = 118.0;           // 内腔 112.8mm (+9.1mm 安全余量)
-tv_h = 72.0;            // 内腔 66.8mm (+10.3mm 安全余量)
-tv_d = 50.0;            // 内腔 44.4mm (+10mm 走线余量)
-corner_r = 12.0;        // 更圆润胖嘟嘟的复古 CRT 圆角
+front_t = 2.0;
+tv_w = 106.0;           // 内腔 100.8mm (+9.8mm 安全余量)
+tv_h = 60.0;            // 内腔 54.8mm (+11.1mm 安全余量)
+tv_d = 56.0;            // v2.0 加深至 56mm (内腔 50.8mm，彻底告别压线挤板！)
+corner_r = 11.0;        // 更圆润胖嘟嘟的复古 CRT 圆角
 
-// --- 屏幕可视窗 (仅露发光显示区，100% 遮住排线) ---
+// --- 屏幕可视窗 (实测纯发光区 49.3 x 37.0 mm，距 PCB 左边缘 9.5mm，100% 遮住排针与金色排线) ---
 scr_win_w = 49.5;
 scr_win_h = 37.2;
-scr_x = -pcb_w / 2 + 9.3 + scr_win_w / 2; // ≈ -17.8 mm
+scr_x = -pcb_w / 2 + 9.5 + scr_win_w / 2; // ≈ -11.25 mm
 scr_z = 0.0;
 
-// --- 右上角 EC11 大旋钮 & 右下角 K0 黑键 (拔帽复测：距右/上/下边缘均对称约 12.0mm!) ---
-knob_x = pcb_w / 2 - 12.0;  // ≈ +39.85 mm (距右 12.0mm)
-knob_z = pcb_h / 2 - 12.0;  // ≈ +16.25 mm (距上 12.0mm)
+// --- 右上角 EC11 大旋钮 & 右下角 K0 黑键 (卡尺实测 1:1 坐标) ---
+knob_x = pcb_w / 2 - 12.2;  // 实测距右 15.2 - 轴半径 3.0 = 12.2 mm
+knob_z = pcb_h / 2 - 12.9;  // 实测距上 15.9 - 轴半径 3.0 = 12.9 mm
 knob_hole_d = 8.5;          // 只穿 6mm 金属轴，外侧被 14.5mm 旋钮帽完全盖死，零缝隙且容错极高！
 
-k0_x = pcb_w / 2 - 12.0;    // ≈ +39.85 mm (距右 12.0mm，与旋钮垂直对齐)
-k0_z = -pcb_h / 2 + 12.0;   // ≈ -16.25 mm (距下 12.0mm，上下完全对称)
-k0_hole_d = 7.6;            // 6.5mm 黑键 + 每边 0.55mm 顺滑微缝，高出前面板约 6.6mm 极好按
+k0_x = pcb_w / 2 - 12.0;    // 实测距右 15.2 - 帽半径 3.2 = 12.0 mm
+k0_z = -pcb_h / 2 + 12.0;   // 实测距下 15.3 - 帽半径 3.2 = 12.1 mm
+k0_hole_d = 7.8;            // 6.5mm 黑键 + 每边 0.65mm 顺滑微缝，极好按
 
-// --- 方形喇叭专属卡槽 (28 x 28 x 10 mm) ---
-spk_w = 28.6;
-spk_h = 28.6;
-spk_d = 10.5;
+// --- 方形喇叭专属矮定位框 (v2.0: 3.2mm 矮框贴合 27x27 新喇叭，右侧 10mm 出线缺口，省出 7.3mm 内部空间!) ---
+spk_w = 27.8;
+spk_h = 27.8;
+spk_d = 3.2;
 
 // --- 底部 4 条可插拔复古外八字小圆腿 ---
 leg_h = 7.5;
@@ -66,9 +70,9 @@ leg_peg_d = 4.6;
 // ==================== 3. 高颜值撞色配色方案 ====================
 eps = 0.02;
 function c_body()   = (color_theme == "pink") ? "#f7d4dc" : (color_theme == "mint") ? "#c7e6d9" : "#f4eee2";
-function c_bezel()  = (color_theme == "pink") ? "#ff7fa8" : (color_theme == "mint") ? "#e87a42" : "#b86b3d";
-function c_panel()  = (color_theme == "pink") ? "#fff5f7" : (color_theme == "mint") ? "#f6f2e8" : "#e8dfd0";
-function c_knob()   = (color_theme == "pink") ? "#f3a0b8" : (color_theme == "mint") ? "#f06a38" : "#d9a252";
+function c_bezel()  = (color_theme == "pink") ? "#ff7fa8" : (color_theme == "mint") ? "#e87a42" : "#a86e46";
+function c_panel()  = (color_theme == "pink") ? "#fff5f7" : (color_theme == "mint") ? "#f6f2e8" : "#f4eee2";
+function c_knob()   = (color_theme == "pink") ? "#222226" : (color_theme == "mint") ? "#222226" : "#222226";
 function c_leg()    = (color_theme == "pink") ? "#d8899c" : (color_theme == "mint") ? "#5d8a7a" : "#7c4f32";
 
 
@@ -127,11 +131,11 @@ module tv_body() {
         // 5) 中间过渡区 (屏幕右侧与旋钮之间)：6 条精致博朗风竖排复古饰槽
         for (i = [0 : 5]) {
             sz = 12.5 - i * 5.0;
-            translate([20.2, -eps, sz])
+            translate([22.2, -eps, sz])
                 rotate([-90, 0, 0])
                     hull() {
-                        translate([-5.5, 0, 0]) cylinder(d = 1.8, h = 1.0);
-                        translate([ 5.5, 0, 0]) cylinder(d = 1.8, h = 1.0);
+                        translate([-2.0, 0, 0]) cylinder(d = 1.6, h = 1.0);
+                        translate([ 2.0, 0, 0]) cylinder(d = 1.6, h = 1.0);
                     }
         }
 
@@ -151,31 +155,81 @@ module tv_body() {
                 cylinder(d = leg_peg_d + 0.35, h = 3.2);
         }
 
-        // 9) 顶部兔耳天线插孔
+        // 9) 顶部兔耳天线插孔 (随 56mm 机身居中微调至 Y=22)
         if (show_antennas) {
-            translate([0, 18.0, tv_h / 2 - 2.2])
+            translate([0, 22.0, tv_h / 2 - 2.2])
                 cylinder(d = 6.4, h = 4.2);
         }
 
-        // 10) 左侧后下方直插 Type-C 供电口 (14 x 8 mm，YD-ESP32-23 紧贴左侧内壁即可从外部直接插拔 Type-C，右手拧旋钮完全不挡手！)
-        translate([-tv_w / 2 - eps, 28.0, -tv_h / 2 + 13.0])
+        // 10) 右侧精致阶梯式「遮丑」Type-C 供电口 (v3.1 终极居中：Y=37.1, Z=-15.6，内口 11.0x5.4mm 上下各留 1mm 绝不挡金属口且 100% 遮电路!)
+        translate([tv_w / 2 - wall_t - 1.5, 37.1, -15.6])
             rotate([0, 90, 0])
                 hull() {
-                    translate([0, -3.5, 0]) cylinder(d = 8.0, h = wall_t + 3.0);
-                    translate([0,  3.5, 0]) cylinder(d = 8.0, h = wall_t + 3.0);
+                    translate([0, -2.8, 0]) cylinder(d = 5.4, h = wall_t + 3.0);
+                    translate([0,  2.8, 0]) cylinder(d = 5.4, h = wall_t + 3.0);
+                }
+        translate([tv_w / 2 - 1.2, 37.1, -15.6])
+            rotate([0, 90, 0])
+                hull() {
+                    translate([0, -2.5, 0]) cylinder(d = 8.6, h = 2.0);
+                    translate([0,  2.5, 0]) cylinder(d = 8.6, h = 2.0);
                 }
     }
 
-    // 内部 PCB 精准居中定位限位筋 (103.7 x 56.5 mm PCB 落入即自动居中)
-    rib_h = 5.5;
+    // 内伸 CRT 屏幕遮光围挡 (垂直向内伸出 3.0mm 贴近屏幕玻璃上方 0.3mm，彻底封死侧看镂空缝，100% 0 支撑!)
+    translate([scr_x, front_t - eps, scr_z])
+        difference() {
+            tv_box(scr_win_w + 3.2, scr_shroud_h + eps, scr_win_h + 3.2, 4.6);
+            translate([0, -0.5, 0])
+                tv_box(scr_win_w, scr_shroud_h + 1.5, scr_win_h, 3.0);
+        }
+
+    // 内部 PCB 四角 M3 精准螺丝柱 (v3.1: 孔距 85.0 x 37.0 mm，孔深 6.6mm，实测黄金内径 2.85mm!)
+    for (sx = [-1, 1], sz = [-1, 1]) {
+        translate([sx * pcb_hole_dx / 2, front_t, sz * pcb_hole_dz / 2])
+            rotate([-90, 0, 0])
+                difference() {
+                    cylinder(d = 6.2, h = pcb_standoff_h);
+                    translate([0, 0, -0.4]) cylinder(d = 2.85, h = pcb_standoff_h + 0.6);
+                }
+    }
+    rib_h = pcb_standoff_h;
     rib_t = 1.8;
     for (sz = [-1, 1]) {
-        translate([-25.0, front_t, sz * ((pcb_h + pcb_tol) / 2 + rib_t / 2) - rib_t / 2])
-            cube([50.0, rib_h, rib_t]);
+        translate([-22.0, front_t, sz * ((pcb_h + pcb_tol) / 2 + rib_t / 2) - rib_t / 2])
+            cube([44.0, rib_h, rib_t]);
     }
     for (sx = [-1, 1]) {
-        translate([sx * ((pcb_w + pcb_tol) / 2 + rib_t / 2) - rib_t / 2, front_t, -14.0])
-            cube([rib_t, rib_h, 28.0]);
+        translate([sx * ((pcb_w + pcb_tol) / 2 + rib_t / 2) - rib_t / 2, front_t, -12.0])
+            cube([rib_t, rib_h, 24.0]);
+    }
+
+    // v3.1 底部 YD-ESP32-23 (实测 22 针黄排针总长 55.88mm，针排外宽 25.4~26mm) 零旷量双轨夹槽 + 57.5mm 精准止推块
+    esp_floor_z = -tv_h / 2 + wall_t;                 // -27.4 mm
+    esp_front_y = 17.7;                               // v3.1 最前面加厚 +3.0mm，紧抱排针并将板子稳稳顶向后盖侧对准 C 口
+    esp_rear_y  = 44.7;                               // v3.1 靠近背板侧再往后让 +1.2mm (43.5->44.7)，净宽 27.0mm 精准包容 26.04mm 双排针外沿，丝滑落底 0 卡顿！
+    esp_backstop_x = tv_w / 2 - wall_t - 57.5 - 2.6;  // -9.7 mm (右面到 -7.1mm，距右内壁 57.5mm，丝滑落入且 0 晃动!)
+    rail_h = 4.0;
+    // 1) 前侧加厚矮夹轨 (45° 自支撑前坡，深入底壁 0.5mm 保证 100% 2-manifold 流形)
+    hull() {
+        translate([-7.5, esp_front_y - 4.0, esp_floor_z - 0.5])
+            cube([53.5, 4.0, 0.7]);
+        translate([-7.5, esp_front_y - 2.2, esp_floor_z - 0.5])
+            cube([53.5, 2.2, rail_h + 0.5]);
+    }
+    // 2) 后侧矮夹轨 (45° 自支撑坡在槽外侧，不占槽宽)
+    hull() {
+        translate([-7.5, esp_rear_y, esp_floor_z - 0.5])
+            cube([53.5, 4.0, 0.7]);
+        translate([-7.5, esp_rear_y + 2.0, esp_floor_z - 0.5])
+            cube([53.5, 2.0, rail_h + 0.5]);
+    }
+    // 3) 左端 4.0mm 精准止推挡块 (距右内壁 56.5mm，紧顶黄针尾端，0 旷量!)
+    hull() {
+        translate([esp_backstop_x, esp_front_y - 0.5, esp_floor_z - 0.5])
+            cube([2.6, (esp_rear_y - esp_front_y) + 1.0, 0.7]);
+        translate([esp_backstop_x, esp_front_y + 4.0, esp_floor_z - 0.5])
+            cube([2.6, (esp_rear_y - esp_front_y) - 3.5, rail_h + 0.5]);
     }
 }
 
@@ -203,31 +257,61 @@ module back_cover() {
     difference() {
         union() {
             tv_chamfered(tv_w, 3.2, tv_h, corner_r, ch = 1.4);
-            // 向前伸入的止口定位边 (每边缩 0.4mm 宽容间隙)
-            translate([0, -2.4, 0])
+            // v3.1 全周 6 点强紧配咔哒止口定位边 (加深至 4.5mm，每边 0.08mm + 上 0.45mm / 下加强 0.52mm / 左右各 0.45mm，四面锁死!)
+            translate([0, -4.5, 0])
                 difference() {
-                    tv_box(tv_w - 2 * wall_t - 0.8, 2.6, tv_h - 2 * wall_t - 0.8, max(1.0, corner_r - wall_t - 0.4));
+                    union() {
+                        hull() {
+                            tv_box(tv_w - 2 * wall_t - 0.9, 0.02, tv_h - 2 * wall_t - 0.9, max(1.0, corner_r - wall_t - 0.45));
+                            translate([0, 0.9, 0])
+                                tv_box(tv_w - 2 * wall_t - 0.16, 3.8, tv_h - 2 * wall_t - 0.16, max(1.0, corner_r - wall_t - 0.08));
+                        }
+                        // 上边 2 颗 0.45mm + 下边加强 2 颗 0.52mm 实感咔哒凸条 (解决下边偏松!)
+                        for (sx = [-24, 24]) {
+                            translate([sx, 2.5,  (tv_h - 2 * wall_t - 0.16) / 2])
+                                scale([7.5, 1.2, 0.45]) sphere(r = 1.0, $fn = 24);
+                            translate([sx, 2.5, -(tv_h - 2 * wall_t - 0.16) / 2])
+                                scale([8.5, 1.3, 0.52]) sphere(r = 1.0, $fn = 24);
+                        }
+                        // 左右两侧各加 1 颗 0.45mm 咔哒凸条 (四面咬紧!)
+                        for (sx = [-1, 1]) {
+                            translate([sx * ((tv_w - 2 * wall_t - 0.16) / 2), 2.5, 0])
+                                scale([0.45, 1.2, 7.0]) sphere(r = 1.0, $fn = 24);
+                        }
+                    }
                     translate([0, -0.5, 0])
-                        tv_box(tv_w - 2 * wall_t - 3.4, 3.8, tv_h - 2 * wall_t - 3.4, max(1.0, corner_r - wall_t - 1.7));
+                        tv_box(tv_w - 2 * wall_t - 3.6, 6.0, tv_h - 2 * wall_t - 3.6, max(1.0, corner_r - wall_t - 1.8));
                 }
 
-            // 内侧左侧：28 x 28 x 10 mm 方形喇叭卡位围栏
-            translate([-22.0, -spk_d, 2.0])
+            // 内侧左侧偏上：方形喇叭卡位围栏 (Z=+7.0 为下方 YD-ESP32-23 与杜邦线留足 18.5mm 避让空间！右侧开 10mm 贯通出线口避让 29mm 突出尾线)
+            translate([-22.0, -spk_d, 7.0])
                 difference() {
                     translate([-(spk_w + 3.2) / 2, 0, -(spk_h + 3.2) / 2])
                         cube([spk_w + 3.2, spk_d, spk_h + 3.2]);
                     translate([-spk_w / 2, -0.5, -spk_h / 2])
                         cube([spk_w, spk_d + 1.0, spk_h]);
+                    // 右侧 (+X) 10mm 宽出线/护套避让缺口 (0 支撑)
+                    translate([spk_w / 2 - 0.5, -0.5, -5.0])
+                        cube([3.0, spk_d + 1.0, 10.0]);
                 }
+
+            // v3.1 后盖内侧右侧偏下：2 根顶部压板柱 + 1 根侧面防后退止推柱 (6 自由度彻底锁死 ESP32，100% 0 支撑!)
+            for (px = [4.0, 32.0]) {
+                translate([px - 3.0, -12.5, -16.5])
+                    cube([6.0, 13.0, 3.0]);
+            }
+            // 侧面防后退止推柱：合盖后直接顶在 ESP32 天线左端 (X=-13.2mm，Y 伸出至 39.8mm 覆盖板尾，插 C 线彻底推不动!)
+            translate([-16.2, -13.0, -21.0])
+                cube([3.0, 13.5, 7.5]);
         }
 
         // 喇叭正对的 5 条复古声栅开槽
         for (i = [-2 : 2]) {
-            translate([-22.0, -2.0, 2.0 + i * 4.8])
+            translate([-22.0, -2.0, 7.0 + i * 4.8])
                 tv_box(22.0, 8.0, 2.2, 1.0);
         }
 
-        // 右侧复古散热细槽 (供电口已移至机身左侧直插，后盖更整洁！)
+        // 右侧复古散热细槽 (供电口已移至机身右侧阶梯窗直插，后盖更整洁！)
         for (i = [-2 : 2]) {
             translate([22.0, -2.0, 2.0 + i * 5.2])
                 tv_box(26.0, 8.0, 2.0, 0.9);
@@ -303,8 +387,30 @@ module tv_preview_details() {
 }
 
 
+// 组件 6：快速试装薄片 (仅 2.0mm 面板 + 3.4mm 螺丝柱，约 5 分钟 6g 耗材，1:1 验证屏幕/旋钮/黑键/螺丝孔位！)
+module fit_test_plate() {
+    intersection() {
+        tv_body();
+        translate([-tv_w, -1.0, -tv_h])
+            cube([tv_w * 2, front_t + pcb_standoff_h + 1.2, tv_h * 2]);
+    }
+}
+
+// 组件 7：纯净快速底板测试件 (去掉多余测试柱，仅 19.5mm 矮切包含完整阶梯 C 口 + 25.8x57.5mm 口字槽!)
+module base_test_plate() {
+    intersection() {
+        tv_body();
+        translate([-18.0, 12.0, -tv_h / 2 - 1.0])
+            cube([tv_w / 2 + 20.0, tv_d - 12.0, 20.5]);
+    }
+}
+
 // ==================== 7. 渲染分发 ====================
-if (show_which == "tv_body") {
+if (show_which == "fit_test") {
+    rotate([90, 0, 0]) fit_test_plate();
+} else if (show_which == "base_test") {
+    base_test_plate();
+} else if (show_which == "tv_body") {
     rotate([90, 0, 0]) tv_body();
 } else if (show_which == "front_bezel") {
     rotate([90, 0, 0]) front_bezel();

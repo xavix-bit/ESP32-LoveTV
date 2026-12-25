@@ -15,3 +15,10 @@ build/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Local private/custom prints & temporary slicer outputs
+hardware/*nameplate*
+hardware/*.gcode.3mf
+hardware/stl/*.gcode.3mf
+hardware/preview_latest.png
+hardware/LoveTV_3D_Print_STL.zip
