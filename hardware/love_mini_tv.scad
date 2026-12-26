@@ -349,8 +349,9 @@ module back_cover() {
 // 组件 4：4 条可爱复古外八字圆锥小短腿 (单独打印，可撞色胡桃棕/樱花粉，0 支撑)
 module single_leg() {
     cylinder(d1 = leg_d_bot, d2 = leg_d_top, h = leg_h);
+    // v3.2.1 短插销 (伸入 1.6mm，严格低于 2.6mm 底壁内表面，绝不顶到内部 ESP32 开发板!)
     translate([0, 0, leg_h - 0.2])
-        cylinder(d = leg_peg_d, h = 2.8);
+        cylinder(d = leg_peg_d, h = 1.8);
 }
 
 module tv_legs_plate() {
